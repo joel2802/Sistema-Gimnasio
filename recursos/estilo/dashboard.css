@@ -1,0 +1,837 @@
+** {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    margin: 0;
+    padding: 0;
+    background-color: #ffffff;
+}
+
+/* Anula el h2 blanco con sombra que viene de style.css (pensado solo para el login) */
+h2 {
+    color: #1a1a2e !important;
+    text-shadow: none !important;
+}
+
+html, body {
+    height: 100%;
+    width: 100%;
+    overflow-x: hidden;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    display: block !important;
+    align-items: unset !important;
+    justify-content: unset !important;
+    padding: 0 !important;
+    overflow: visible !important;
+}
+
+body::before {
+    display: none !important;
+}
+
+.layout {
+    display: flex;
+    min-height: 100vh;
+    width: 100%;
+}
+
+/* SIDEBAR */
+.sidebar {
+    width: 220px;
+    background-color: #1a1a2e;
+    color: white;
+    padding: 20px 0;
+}
+
+.sidebar .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 20px 20px;
+    border-bottom: 1px solid #333;
+}
+
+.sidebar .logo img {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.sidebar .menu {
+    list-style: none;
+    margin-top: 20px;
+}
+
+.sidebar .menu li a {
+    display: block;
+    color: #ccc;
+    text-decoration: none;
+    padding: 12px 20px;
+}
+
+.sidebar .menu li a:hover,
+.sidebar .menu li a.activo {
+    background-color: #e63946;
+    color: white;
+}
+
+/* SUBMENÚ - Mantenimientos */
+.submenu-toggle {
+    display: flex !important;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+}
+
+.submenu-toggle .flecha {
+    transition: transform 0.3s ease;
+    font-size: 14px;
+}
+
+.menu-item.abierto .submenu-toggle .flecha {
+    transform: rotate(180deg);
+}
+
+.submenu {
+    list-style: none;
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease;
+    background-color: #12121f;
+}
+
+.menu-item.abierto .submenu {
+    max-height: 1000px;
+}
+
+.submenu li a {
+    padding: 10px 20px 10px 45px !important;
+    font-size: 14px;
+    color: #bbb;
+}
+
+.submenu li a:hover {
+    background-color: #e63946;
+    color: white;
+}
+
+/* CONTENIDO */
+.contenido {
+    flex: 1;
+    padding: 20px 30px;
+    background-color: #ffffff;
+    min-height: 100vh;
+}
+
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background-color: #e63946;
+    color: white;
+    padding: 15px 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+/* TARJETAS */
+.tarjetas {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 30px;
+}
+
+.card {
+    background: white;
+    flex: 1;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    text-align: center;
+}
+
+.card span {
+    color: #888;
+    font-size: 14px;
+}
+
+.card h2 {
+    font-size: 28px;
+    color: #1a1a2e;
+    margin-top: 8px;
+}
+
+/* TABLA */
+.tabla-clientes {
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+}
+
+.encabezado-tabla {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 15px;
+}
+
+.encabezado-texto h2 {
+    font-size: 18px;
+    color: #1a1a2e;
+    margin-bottom: 4px;
+}
+
+.encabezado-texto .subtitulo {
+    color: #888;
+    font-size: 13px;
+}
+
+/* ALERTAS */
+.alerta {
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-bottom: 15px;
+    font-size: 14px;
+}
+
+.alerta-exito {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.alerta-error {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 15px;
+}
+
+th, td {
+    text-align: left;
+    padding: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+th {
+    color: #888;
+    font-size: 13px;
+    text-transform: uppercase;
+}
+
+/* Encabezados con icono de orden, estilo tabla clientes */
+.tabla-estilizada th {
+    color: #4a6cf7;
+    font-weight: 700;
+    text-transform: none;
+    font-size: 14px;
+}
+
+.tabla-estilizada th .icono-orden {
+    font-size: 11px;
+    color: #ccc;
+    margin-left: 4px;
+}
+
+.tabla-estilizada tbody tr:hover {
+    background-color: #f8f9ff;
+}
+
+/* PAGINACIÓN */
+.paginacion {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 15px;
+    border-top: 1px solid #eee;
+}
+
+.paginacion-info {
+    font-size: 13px;
+    color: #888;
+}
+
+.paginacion-botones {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.paginacion-btn,
+.paginacion-numero {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    text-decoration: none !important;
+    color: #444;
+    border: 1px solid #ddd;
+    background: white;
+}
+
+.paginacion-btn:hover,
+.paginacion-numero:hover {
+    background-color: #f4f4f4;
+}
+
+.paginacion-actual {
+    background-color: transparent;
+    border-color: #e63946;
+    color: #e63946;
+    font-weight: 700;
+}
+
+.paginacion-deshabilitado {
+    color: #ccc;
+    cursor: not-allowed;
+    background-color: #f9f9f9;
+}
+
+/* BADGES DE ESTADO */
+.badge {
+    display: inline-block;
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    color: white;
+}
+
+.badge-activo {
+    background-color: #28a745;
+}
+
+.badge-inactivo {
+    background-color: #6c757d;
+}
+
+/* BOTONES CIRCULARES DE ACCIONES */
+.btn-circulo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: white !important;
+    text-decoration: none !important;
+    margin-right: 4px;
+    font-size: 13px;
+    transition: opacity 0.2s ease;
+}
+
+.btn-circulo:hover {
+    opacity: 0.85;
+}
+
+.btn-editar {
+    background-color: #f4b400;
+}
+
+.btn-eliminar {
+    background-color: #d9435e;
+}
+
+.btn-reactivar {
+    background-color: #28a745;
+}
+
+.btn-info {
+    background-color: #2f6fed;
+}
+
+/* BOTÓN NUEVO CLIENTE */
+.btn-nuevo {
+    background-color: #e63946;
+    color: white;
+    border: none;
+    padding: 12px 16px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    width: auto !important;
+    margin-top: 0 !important;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.btn-nuevo:hover {
+    background-color: #c62d39;
+}
+
+/* ===== MODAL ===== */
+.modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-overlay.activo {
+    display: flex;
+}
+
+.modal-caja {
+    background: white;
+    width: 480px;
+    max-width: 90%;
+    border-radius: 10px;
+    padding: 25px 30px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+/* Variante más ancha, para formularios con muchos campos (ej: Entrenadores) */
+.modal-caja-ancha {
+    width: 850px;
+}
+
+.fila-triple {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.fila-triple .campo {
+    flex: 1;
+    min-width: 0;
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+}
+
+.modal-header h2 {
+    font-size: 20px;
+    color: #1a1a2e;
+}
+
+.modal-cerrar {
+    cursor: pointer;
+    font-size: 26px;
+    color: #999;
+    line-height: 1;
+}
+
+.modal-cerrar:hover {
+    color: #e63946;
+}
+
+.form-modal .campo {
+    margin-bottom: 15px;
+    display: flex;
+    flex-direction: column;
+}
+
+.form-modal label {
+    font-size: 13px;
+    color: #555;
+    margin-bottom: 5px;
+    font-weight: 600;
+}
+
+.form-modal input,
+.form-modal select {
+    padding: 10px 12px;
+    border: 2px solid #b0b0b0;
+    border-radius: 6px;
+    font-size: 14px;
+    outline: none;
+}
+
+.form-modal input:focus,
+.form-modal select:focus {
+    border-color: #b0b0b0;
+    border-width: 2px;
+}
+
+/* Anular el resaltado rojo nativo del navegador en campos required/inválidos */
+.form-modal input:invalid,
+.form-modal select:invalid,
+.form-modal input:focus:invalid,
+.form-modal select:focus:invalid {
+    border-color: #b0b0b0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+/* Único caso donde SÍ queremos borde rojo: formato de correo inválido detectado en JS */
+.form-modal input.campo-error {
+    border-color: #d9435e !important;
+}
+
+.fila-doble {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+/* Evitar doble espaciado: la fila ya tiene su propio margen, así que el campo interno no necesita el suyo */
+.fila-doble .campo,
+.fila-triple .campo {
+    margin-bottom: 0;
+}
+
+.fila-doble .campo {
+    flex: 1;
+}
+
+.modal-acciones {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 5px;
+    border-top: 1px solid #eee;
+    padding-top: 10px;
+}
+
+/* Quitar el margen extra de la última fila de campos, para no dejar hueco antes de los botones */
+.fila-triple:last-of-type,
+.fila-doble:last-of-type {
+    margin-bottom: 0;
+}
+
+.btn-cancelar {
+    background: #d9435e;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    width: auto !important;
+    margin-top: 0 !important;
+    flex-shrink: 0;
+}
+
+.btn-cancelar:hover {
+    background: #c1293f;
+}
+
+.btn-guardar {
+    background: #28a745;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    width: auto !important;
+    margin-top: 0 !important;
+    flex-shrink: 0;
+}
+
+.btn-guardar:hover {
+    background: #218838;
+}
+
+/* MODAL PEQUEÑO DE CONFIRMACIÓN */
+.modal-pequena {
+    width: 380px;
+}
+
+.texto-confirmacion {
+    font-size: 14px;
+    color: #444;
+    line-height: 1.6;
+    margin-bottom: 10px;
+}
+
+.btn-desactivar {
+    background: #d9435e;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.btn-desactivar:hover {
+    background: #c1293f;
+}
+
+/* DETALLE DE CLIENTE (SOLO LECTURA) */
+.detalle-cliente .fila-doble,
+.detalle-cliente .fila-triple {
+    margin-bottom: 15px;
+}
+
+.detalle-fila {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 15px;
+    flex: 1;
+}
+
+.detalle-etiqueta {
+    font-size: 12px;
+    color: #888;
+    text-transform: uppercase;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.detalle-valor {
+    font-size: 15px;
+    color: #1a1a2e;
+    padding: 8px 0;
+    border-bottom: 1px solid #eee;
+}
+
+/* FOTO EN EL MODAL DE DETALLE */
+.foto-detalle-contenedor {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 20px;
+}
+
+.foto-detalle {
+    width: 110px;
+    height: 110px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid #eee;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.foto-detalle-vacia {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #f1f1f1;
+    color: #999;
+    font-size: 12px;
+    text-align: center;
+}
+
+/* PREVIEW DE FOTO ACTUAL AL EDITAR */
+.campo-foto {
+    align-items: flex-start;
+}
+
+.campo-foto input[type="file"] {
+    width: 100%;
+    max-width: 100%;
+}
+
+.preview-foto-actual {
+    width: 70px;
+    height: 70px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid #eee;
+    margin-bottom: 6px;
+    display: block;
+}
+
+.ayuda-foto {
+    display: block;
+    color: #999;
+    font-size: 11px;
+    margin-bottom: 8px;
+}
+
+/* MINIATURA DE FOTO EN LA TABLA */
+.nombre-con-foto {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.miniatura-foto {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.miniatura-vacia {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #4a6cf7;
+    color: white;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+/* ===== MODAL DE ALERTA (éxito / error) con icono animado ===== */
+.modal-alerta-caja {
+    width: 380px;
+    text-align: center;
+    padding: 40px 30px 35px;
+}
+
+.modal-acciones-centradas {
+    display: flex !important;
+    align-items: stretch;
+    justify-content: center;
+    gap: 15px;
+    border-top: none;
+    padding-top: 0;
+}
+
+/* Botones del modal de confirmar activar/desactivar: mismo ancho y alto para ambos */
+.modal-acciones-centradas .btn-cancelar,
+.modal-acciones-centradas .btn-desactivar,
+.modal-acciones-centradas .btn-reactivar-confirmar {
+    flex: 1 1 0;
+    width: auto !important;
+    max-width: 180px;
+    height: 46px !important;
+    padding: 0 18px !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+.alerta-icono-contenedor {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 20px;
+}
+
+.alerta-icono-svg {
+    width: 90px;
+    height: 90px;
+}
+
+.alerta-circulo {
+    stroke-dasharray: 190;
+    stroke-dashoffset: 190;
+}
+
+.alerta-check {
+    stroke-dasharray: 50;
+    stroke-dashoffset: 50;
+}
+
+.alerta-circulo-exito {
+    stroke: #28a745;
+}
+
+.alerta-circulo-error {
+    stroke: #d9435e;
+}
+
+.alerta-check {
+    stroke: #28a745;
+}
+
+#iconoError .alerta-check {
+    stroke: #d9435e;
+}
+
+/* Animación: el círculo se dibuja primero, luego el check/x */
+.alerta-icono-svg.animar .alerta-circulo {
+    animation: dibujar-circulo 0.5s ease forwards;
+}
+
+.alerta-icono-svg.animar .alerta-check {
+    animation: dibujar-check 0.35s ease forwards 0.45s;
+}
+
+@keyframes dibujar-circulo {
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes dibujar-check {
+    to { stroke-dashoffset: 0; }
+}
+
+.alerta-titulo {
+    font-size: 24px;
+    color: #333;
+    font-weight: 700;
+    margin-bottom: 10px;
+}
+
+.alerta-mensaje {
+    font-size: 15px;
+    color: #777;
+    line-height: 1.5;
+    margin-bottom: 28px;
+}
+
+.btn-continuar-alerta {
+    border: none;
+    padding: 12px 40px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: white;
+    cursor: pointer;
+}
+
+.btn-continuar-exito {
+    background-color: #6c63ff;
+}
+
+.btn-continuar-exito:hover {
+    background-color: #5a52e0;
+}
+
+.btn-continuar-error {
+    background-color: #d9435e;
+}
+
+.btn-continuar-error:hover {
+    background-color: #c1293f;
+}
+
+.btn-reactivar-confirmar {
+    background: #28a745;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.btn-reactivar-confirmar:hover {
+    background: #20872f;
+}
