@@ -19,17 +19,18 @@ $buscar_sql = '';
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
     switch ($filtro_campo) {
-        case 'Cedula': $buscar_sql = " AND c.cedula LIKE '$b'"; break;
+        case 'Cedula': $buscar_sql = " AND pe.cedula LIKE '$b'"; break;
         case 'Plan':   $buscar_sql = " AND p.nombre LIKE '$b'"; break;
-        default:       $buscar_sql = " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b')"; break;
+        default:       $buscar_sql = " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b')"; break;
     }
 }
 
 // 1. Contar total de registros filtrados
 $sql_count = "SELECT COUNT(*) AS total 
               FROM cuentas_por_cobrar cxc
-              INNER JOIN clientes c ON cxc.id_cliente = c.id
-              INNER JOIN planes   p ON cxc.id_plan    = p.id
+              INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+              INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+              INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
               WHERE COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial','Vencida')
                 AND cxc.saldo_pendiente > 0
                 $buscar_sql";
@@ -45,19 +46,22 @@ if ($pagina > $total_paginas) $pagina = $total_paginas;
 $offset = ($pagina - 1) * $por_pagina;
 
 // 2. Consulta de registros para la página actual
-$sql = "SELECT c.nombre, c.apellido, c.celular, c.cedula,
+$sql = "SELECT CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               c.celular, pe.cedula,
                p.nombre AS plan,
                cxc.periodo_inicio, cxc.periodo_fin,
                cxc.monto_total, cxc.monto_pagado, cxc.saldo_pendiente,
                COALESCE(NULLIF(cxc.estado,''),'Pendiente') AS estado,
                COALESCE(cxc.fecha_limite, cxc.periodo_fin) AS fecha_limite
         FROM cuentas_por_cobrar cxc
-        INNER JOIN clientes c ON cxc.id_cliente = c.id
-        INNER JOIN planes   p ON cxc.id_plan    = p.id
+        INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+        INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
         WHERE COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial','Vencida')
           AND cxc.saldo_pendiente > 0
           $buscar_sql
-        ORDER BY cxc.saldo_pendiente DESC, c.apellido ASC
+        ORDER BY cxc.saldo_pendiente DESC, pe.apellido_p ASC
         LIMIT $offset, $por_pagina";
 
 $res  = mysqli_query($conexion, $sql);
@@ -68,8 +72,9 @@ $rows = mysqli_fetch_all($res, MYSQLI_ASSOC);
 $sql_total = "SELECT SUM(cxc.saldo_pendiente) AS total_gral,
                      SUM(CASE WHEN COALESCE(NULLIF(cxc.estado,''),'Pendiente') = 'Vencida' THEN 1 ELSE 0 END) as vencidas
               FROM cuentas_por_cobrar cxc
-              INNER JOIN clientes c ON cxc.id_cliente = c.id
-              INNER JOIN planes   p ON cxc.id_plan    = p.id
+              INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+              INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+              INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
               WHERE COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial','Vencida')
                 AND cxc.saldo_pendiente > 0
                 $buscar_sql";
@@ -264,7 +269,7 @@ $total_vencidas  = (int)($dat_tot['vencidas'] ?? 0);
         }
 
         .rep-tabla-ref thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .rep-tabla-ref th {

@@ -11,14 +11,14 @@ require_once '../config/conexion.php';
 $filtro_campo = $_GET['campo']  ?? 'nombre';
 $filtro_valor = trim($_GET['valor'] ?? '');
 
-$campos_validos = ['nombre' => 'e.nombre', 'apellido' => 'e.apellido', 'especialidad' => 'e.especialidad', 'correo' => 'e.correo'];
-$campo_sql = $campos_validos[$filtro_campo] ?? 'e.nombre';
+$campos_validos = ['nombre' => "CONCAT_WS(' ', pe.nombre, pe.nombre_dos)", 'apellido' => "CONCAT_WS(' ', pe.apellido_p, pe.apellido_m)", 'especialidad' => 'e.especialidad', 'correo' => 'pe.email'];
+$campo_sql = $campos_validos[$filtro_campo] ?? "CONCAT_WS(' ', pe.nombre, pe.nombre_dos)";
 
 // ── PAGINACIÓN ────────────────────────────────────────────────────────────────
 $por_pagina   = 10;
 $pagina_actual = max(1, (int)($_GET['pagina'] ?? 1));
 
-$where = "WHERE e.estado = 'Activo'";
+$where = "WHERE e.estado = 'activo'";
 $params = [];
 $tipos  = '';
 
@@ -29,11 +29,11 @@ if ($filtro_valor !== '') {
 }
 
 // Totales para tarjetas
-$total_activos   = (int)mysqli_fetch_assoc(mysqli_query($conexion, "SELECT COUNT(*) AS t FROM entrenadores WHERE estado='Activo'"))['t'];
-$total_inactivos = (int)mysqli_fetch_assoc(mysqli_query($conexion, "SELECT COUNT(*) AS t FROM entrenadores WHERE estado='Inactivo'"))['t'];
+$total_activos   = (int)mysqli_fetch_assoc(mysqli_query($conexion, "SELECT COUNT(*) AS t FROM entrenadores WHERE estado='activo'"))['t'];
+$total_inactivos = (int)mysqli_fetch_assoc(mysqli_query($conexion, "SELECT COUNT(*) AS t FROM entrenadores WHERE estado='inactivo'"))['t'];
 
 // Count filtrado
-$sql_count = "SELECT COUNT(*) AS t FROM entrenadores e $where";
+$sql_count = "SELECT COUNT(*) AS t FROM entrenadores e INNER JOIN persona pe ON e.id_persona = pe.id_persona $where";
 if ($params) {
     $st = mysqli_prepare($conexion, $sql_count);
     mysqli_stmt_bind_param($st, $tipos, ...$params);
@@ -47,8 +47,11 @@ $pagina_actual = min($pagina_actual, $total_paginas);
 $offset = ($pagina_actual - 1) * $por_pagina;
 
 // Data
-$sql = "SELECT e.id, e.nombre, e.apellido, e.especialidad, e.celular, e.correo, e.estado
-        FROM entrenadores e $where ORDER BY e.nombre ASC LIMIT ? OFFSET ?";
+$sql = "SELECT e.id_entrenador AS id,
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               e.especialidad, e.celular, pe.email AS correo, e.estado
+        FROM entrenadores e INNER JOIN persona pe ON e.id_persona = pe.id_persona $where ORDER BY pe.nombre ASC LIMIT ? OFFSET ?";
 $params_data = array_merge($params, [$por_pagina, $offset]);
 $tipos_data  = $tipos . 'ii';
 $st2 = mysqli_prepare($conexion, $sql);
@@ -76,7 +79,7 @@ if (!empty($_GET['ajax'])) {
                 <td>' . htmlspecialchars($e['especialidad'] ?? '-') . '</td>
                 <td>' . htmlspecialchars($e['celular'] ?? '-') . '</td>
                 <td>' . htmlspecialchars($e['correo'] ?? '-') . '</td>
-                <td><span class="badge ' . $badge . '">' . $e['estado'] . '</span></td>
+                <td><span class="badge ' . $badge . '">' . ucfirst($e['estado']) . '</span></td>
             </tr>';
         }
     }
@@ -127,17 +130,17 @@ if (!empty($_GET['ajax'])) {
         .filtros-box label{font-size:.82rem;font-weight:600;color:#555;display:block;margin-bottom:4px;}
         .filtros-box select,.filtros-box input[type=text]{border:1px solid #d0d7e2;border-radius:8px;padding:9px 12px;font-size:.9rem;background:#f8f9fc;outline:none;}
         .filtros-box select{min-width:200px;} .filtros-box input[type=text]{flex:1;min-width:320px;width:100%!important;box-sizing:border-box;}
-        .btn-buscar{background:#17a2b8;color:#fff;border:none;border-radius:8px;padding:9px 18px;font-size:.9rem;font-weight:600;cursor:pointer;align-self:flex-end;flex-shrink:0;white-space:nowrap;width:auto;display:inline-block;}
-        .btn-buscar:hover{background:#138496;}
+        .btn-buscar{background:#e63946;color:#fff;border:none;border-radius:8px;padding:9px 18px;font-size:.9rem;font-weight:600;cursor:pointer;align-self:flex-end;flex-shrink:0;white-space:nowrap;width:auto;display:inline-block;}
+        .btn-buscar:hover{background:#c62a36;}
         .tabla-box{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.07);overflow:hidden;}
         .tabla-header{display:flex;align-items:center;gap:10px;padding:18px 24px;border-bottom:1px solid #eee;}
         .tabla-header h2{font-size:1.1rem;font-weight:700;color:#1a1a2e;margin:0;}
         .tabla-header .sub{font-size:.8rem;color:#999;margin-left:auto;}
         table{width:100%;border-collapse:collapse;}
-        thead{background:#17a2b8;}
+        thead{background:#e63946;}
         thead th{color:#fff;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:12px 14px;text-align:left;}
         tbody tr{border-bottom:1px solid #f0f2f5;transition:background .15s;}
-        tbody tr:hover{background:#f7fbfc;}
+        tbody tr:hover{background:#fff5f5;}
         tbody td{padding:11px 14px;font-size:.88rem;color:#333;}
         .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:.75rem;font-weight:700;}
         .badge.activo{background:#d4edda;color:#155724;}
@@ -145,8 +148,8 @@ if (!empty($_GET['ajax'])) {
         .paginacion{display:flex;align-items:center;justify-content:space-between;padding:14px 24px;border-top:1px solid #eee;font-size:.83rem;color:#666;}
         .paginacion-btns{display:flex;gap:4px;}
         .paginacion-btns a,.paginacion-btns span{display:inline-block;padding:5px 12px;border-radius:6px;border:1px solid #d0d7e2;text-decoration:none;color:#333;font-size:.82rem;}
-        .paginacion-btns span.activo{background:#17a2b8;color:#fff;border-color:#17a2b8;font-weight:700;}
-        .paginacion-btns a:hover{background:#f0f2f5;}
+        .paginacion-btns span.activo{background:#e63946;color:#fff;border-color:#e63946;font-weight:700;}
+        .paginacion-btns a:hover{background:#fdecea;border-color:#e63946;}
         .empty{text-align:center;padding:30px;color:#999;font-size:.9rem;}
     </style>
 </head>
@@ -226,7 +229,7 @@ if (!empty($_GET['ajax'])) {
                         <td><?= htmlspecialchars($e['especialidad'] ?? '-') ?></td>
                         <td><?= htmlspecialchars($e['celular'] ?? '-') ?></td>
                         <td><?= htmlspecialchars($e['correo'] ?? '-') ?></td>
-                        <td><span class="badge <?= strtolower($e['estado']) ?>"><?= $e['estado'] ?></span></td>
+                        <td><span class="badge <?= strtolower($e['estado']) ?>"><?= ucfirst($e['estado']) ?></span></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 </tbody>

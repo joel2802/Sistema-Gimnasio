@@ -20,6 +20,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nacimiento = $_POST['nacimiento'];
     $estado     = $_POST['estado'];
 
+    if (!in_array($estado, ['Activo', 'Inactivo'], true)) {
+        $estado = 'Activo';
+    }
+
     // Validación básica en el servidor
     if (empty($cedula) || empty($nombre) || empty($apellido) || empty($sexo) || empty($celular) || empty($nacimiento)) {
         header("Location: ../Mantenimientos/Clientes/listar.php?error=campos_vacios");
@@ -56,6 +60,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
+    // Teléfonos adicionales: opcionales (número + tipo). Solo números y guiones, sin repetir el celular principal
+    $tipos_telefono_validos = ['Celular', 'Casa', 'Trabajo', 'Otro'];
+    $telefonos = []; // lista de ['numero' => ..., 'tipo' => ...]
+    $telefonos_vistos = [];
+    $nums_post  = (array) ($_POST['telefonos'] ?? []);
+    $tipos_post = (array) ($_POST['tipos_telefono'] ?? []);
+    foreach ($nums_post as $i => $tel) {
+        $tel = trim((string) $tel);
+        if ($tel === '') continue;
+        if (!preg_match('/^[0-9-]{7,15}$/', $tel)) {
+            header("Location: ../Mantenimientos/Clientes/listar.php?error=telefono_invalido");
+            exit();
+        }
+        $tipo_tel = (string) ($tipos_post[$i] ?? 'Celular');
+        if (!in_array($tipo_tel, $tipos_telefono_validos, true)) {
+            $tipo_tel = 'Celular';
+        }
+        if ($tel !== $celular && !isset($telefonos_vistos['n' . $tel])) {
+            $telefonos_vistos['n' . $tel] = true;
+            $telefonos[] = ['numero' => $tel, 'tipo' => $tipo_tel];
+        }
+    }
+
+    // Teléfonos duplicados: un número no puede estar en dos clientes distintos
+    // (se compara sin guiones; el primero de la lista es el celular principal)
+    $numeros_a_revisar = [$celular];
+    foreach ($telefonos as $t) {
+        $numeros_a_revisar[] = $t['numero'];
+    }
+
+    foreach ($numeros_a_revisar as $pos => $numero) {
+        $numero_limpio = str_replace('-', '', $numero);
+
+        $sql_dup = "SELECT c.id_cliente FROM clientes c
+                    WHERE REPLACE(c.celular, '-', '') = ?
+                    UNION
+                    SELECT c.id_cliente FROM telefono t
+                    JOIN clientes c ON c.id_persona = t.id_persona
+                    WHERE REPLACE(t.numero, '-', '') = ?";
+        $stmt_dup = mysqli_prepare($conexion, $sql_dup);
+        mysqli_stmt_bind_param($stmt_dup, "ss", $numero_limpio, $numero_limpio);
+        mysqli_stmt_execute($stmt_dup);
+        $ya_existe = mysqli_stmt_get_result($stmt_dup)->num_rows > 0;
+        mysqli_stmt_close($stmt_dup);
+
+        if ($ya_existe) {
+            $codigo_error = ($pos === 0) ? 'celular_duplicado' : 'telefono_duplicado';
+            header("Location: ../Mantenimientos/Clientes/listar.php?error=$codigo_error");
+            exit();
+        }
+    }
+
     // ============================================
     // Procesar la foto (si se subió alguna)
     // ============================================
@@ -87,26 +143,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $sql = "INSERT INTO clientes (cedula, nombre, apellido, sexo, celular, correo, nacimiento, estado, foto)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    // ============================================
+    // Un cliente son DOS registros: primero la persona (datos personales)
+    // y luego el cliente (celular, foto, estado). Van en una transacción:
+    // si falla uno, no se guarda ninguno.
+    // ============================================
+    $correo_bd = ($correo !== '') ? $correo : null;
+    $guardado  = false;
 
-    $stmt = mysqli_prepare($conexion, $sql);
+    mysqli_begin_transaction($conexion);
 
-    if (!$stmt) {
-        header("Location: ../Mantenimientos/Clientes/listar.php?error=preparar");
-        exit();
+    $sql_persona = "INSERT INTO persona (nombre, apellido_p, sexo, cedula, email, fecha_nacimiento, estado)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)";
+    $stmt_persona = mysqli_prepare($conexion, $sql_persona);
+
+    if ($stmt_persona) {
+        mysqli_stmt_bind_param($stmt_persona, "sssssss", $nombre, $apellido, $sexo, $cedula, $correo_bd, $nacimiento, $estado);
+
+        // Ejemplo: cédula duplicada (UNIQUE en persona) cae aquí
+        if (mysqli_stmt_execute($stmt_persona)) {
+            $id_persona = mysqli_insert_id($conexion);
+
+            $sql_cliente = "INSERT INTO clientes (id_persona, celular, foto, estado) VALUES (?, ?, ?, ?)";
+            $stmt_cliente = mysqli_prepare($conexion, $sql_cliente);
+
+            if ($stmt_cliente) {
+                mysqli_stmt_bind_param($stmt_cliente, "isss", $id_persona, $celular, $nombre_foto, $estado);
+                $guardado = mysqli_stmt_execute($stmt_cliente);
+                mysqli_stmt_close($stmt_cliente);
+
+                // Teléfonos adicionales ligados a la persona (con su tipo)
+                if ($guardado && $telefonos) {
+                    $stmt_tel = mysqli_prepare($conexion, "INSERT INTO telefono (id_persona, numero, tipo, estado) VALUES (?, ?, ?, 'Activo')");
+                    foreach ($telefonos as $t) {
+                        mysqli_stmt_bind_param($stmt_tel, "iss", $id_persona, $t['numero'], $t['tipo']);
+                        if (!mysqli_stmt_execute($stmt_tel)) { $guardado = false; break; }
+                    }
+                    mysqli_stmt_close($stmt_tel);
+                }
+            }
+        }
+        mysqli_stmt_close($stmt_persona);
     }
 
-    mysqli_stmt_bind_param($stmt, "sssssssss", $cedula, $nombre, $apellido, $sexo, $celular, $correo, $nacimiento, $estado, $nombre_foto);
-
-    if (mysqli_stmt_execute($stmt)) {
+    if ($guardado) {
+        mysqli_commit($conexion);
         header("Location: ../Mantenimientos/Clientes/listar.php?exito=1");
     } else {
-        // Ejemplo: cédula duplicada (UNIQUE) cae aquí
+        mysqli_rollback($conexion);
+
+        // No dejar la foto subida si el cliente no se guardó
+        if ($nombre_foto && file_exists('../recursos/imagenes/clientes/' . $nombre_foto)) {
+            unlink('../recursos/imagenes/clientes/' . $nombre_foto);
+        }
+
         header("Location: ../Mantenimientos/Clientes/listar.php?error=guardar");
     }
 
-    mysqli_stmt_close($stmt);
     mysqli_close($conexion);
     exit();
 

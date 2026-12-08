@@ -1,5 +1,6 @@
 <?php
 session_start();
+header('Content-Type: application/json; charset=utf-8');
 if (!isset($_SESSION['usuario'])) {
     http_response_code(401);
     echo json_encode([]);
@@ -26,5 +27,4 @@ while ($fila = mysqli_fetch_assoc($res)) {
     $detalle[] = $fila;
 }
 
-header('Content-Type: application/json');
 echo json_encode($detalle);

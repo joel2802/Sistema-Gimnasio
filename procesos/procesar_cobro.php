@@ -62,7 +62,7 @@ function renovarServicio(mysqli $con, int $id_servicio, string $nombre_plan, int
     $hoy = date('Y-m-d');
 
     // Leemos la fecha de vencimiento ANTES de modificar
-    $rs = mysqli_query($con, "SELECT fecha_vencimiento FROM servicios WHERE id = {$id_servicio}");
+    $rs = mysqli_query($con, "SELECT fecha_vencimiento FROM servicios WHERE id_servicio = {$id_servicio}");
     if (!$rs) return [false, '', ''];
     $sv = mysqli_fetch_assoc($rs);
 
@@ -77,9 +77,8 @@ function renovarServicio(mysqli $con, int $id_servicio, string $nombre_plan, int
         "UPDATE servicios
             SET fecha_inicio      = ?,
                 fecha_vencimiento = ?,
-                cancelo           = NULL,
                 estado            = 'Activo'
-          WHERE id = ?"
+          WHERE id_servicio = ?"
     );
     if (!$stmt) return [false, '', ''];
 
@@ -125,11 +124,11 @@ if ($accion === 'guardar_cobro') {
 
     // --- Verificar que el servicio existe y el cliente está Activo ---
     $rs_sv = mysqli_query($conexion,
-        "SELECT s.id, s.id_plan, s.id_cliente, p.nombre AS nombre_plan, c.estado AS estado_cliente
+        "SELECT s.id_servicio, s.id_plan, s.id_cliente, s.fecha_vencimiento, p.nombre AS nombre_plan, c.estado AS estado_cliente
            FROM servicios s
-           INNER JOIN planes  p ON s.id_plan    = p.id
-           INNER JOIN clientes c ON s.id_cliente = c.id
-          WHERE s.id = {$id_servicio}"
+           INNER JOIN planes   p ON s.id_plan    = p.id_plan
+           INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+          WHERE s.id_servicio = {$id_servicio}"
     );
 
     if (!$rs_sv || mysqli_num_rows($rs_sv) === 0) {
@@ -139,8 +138,24 @@ if ($accion === 'guardar_cobro') {
 
     $sv_data = mysqli_fetch_assoc($rs_sv);
 
-    if ($sv_data['estado_cliente'] !== 'Activo') {
+    if (strcasecmp($sv_data['estado_cliente'], 'activo') !== 0) {
         header("Location: {$redir}?error=cliente_inactivo");
+        exit();
+    }
+
+    // Cobro directo solo si hay algo que cobrar: el periodo ya venció, o existe una
+    // cuenta por cobrar abierta. Un servicio vigente y al día no se vuelve a cobrar.
+    $rs_abierta = mysqli_query($conexion,
+        "SELECT 1 FROM cuentas_por_cobrar
+          WHERE id_servicio = {$id_servicio}
+            AND estado IN ('Pendiente','Vencida') AND saldo_pendiente > 0
+          LIMIT 1"
+    );
+    $tiene_cxc_abierta = $rs_abierta && mysqli_num_rows($rs_abierta) > 0;
+    $periodo_vencido   = !empty($sv_data['fecha_vencimiento']) && $sv_data['fecha_vencimiento'] < date('Y-m-d');
+
+    if (!$tiene_cxc_abierta && !$periodo_vencido) {
+        header("Location: {$redir}?error=sin_saldo");
         exit();
     }
 
@@ -149,7 +164,7 @@ if ($accion === 'guardar_cobro') {
     $nombre_plan = $sv_data['nombre_plan'];
 
     // --- Obtener precio del plan ---
-    $rs_precio_plan = mysqli_query($conexion, "SELECT precio FROM planes WHERE id = {$id_plan}");
+    $rs_precio_plan = mysqli_query($conexion, "SELECT precio FROM planes WHERE id_plan = {$id_plan}");
     $precio_plan    = $rs_precio_plan ? (float)(mysqli_fetch_assoc($rs_precio_plan)['precio'] ?? 0) : 0;
     if ($precio_plan <= 0) $precio_plan = $monto; // fallback
 
@@ -216,10 +231,10 @@ if ($accion === 'guardar_cobro') {
     // NUNCA creamos fila nueva — solo actualizamos la existente con el
     // nuevo periodo y marcamos Pagada. Así no se duplican las filas.
     $stmt_buscar_cxc = mysqli_prepare($conexion,
-        "SELECT id, saldo_pendiente, monto_pagado, estado
+        "SELECT id_cuenta_por_cobrar, saldo_pendiente, monto_pagado, estado
            FROM cuentas_por_cobrar
           WHERE id_servicio = ?
-          ORDER BY id DESC
+          ORDER BY id_cuenta_por_cobrar DESC
           LIMIT 1"
     );
     if ($stmt_buscar_cxc) {
@@ -231,9 +246,7 @@ if ($accion === 'guardar_cobro') {
 
         if ($cta_existente) {
             // Actualizar la fila existente con el nuevo periodo y estado Pagada
-            $id_cta       = (int)   $cta_existente['id'];
-            $nuevo_pagado = round((float)$cta_existente['monto_pagado'] + $monto, 2);
-            // Si el total acumulado supera monto_total, ajustamos
+            $id_cta       = (int) $cta_existente['id_cuenta_por_cobrar'];
             $stmt_upd_cxc = mysqli_prepare($conexion,
                 "UPDATE cuentas_por_cobrar
                     SET periodo_inicio  = ?,
@@ -242,7 +255,7 @@ if ($accion === 'guardar_cobro') {
                         monto_pagado    = ?,
                         saldo_pendiente = 0,
                         estado          = 'Pagada'
-                  WHERE id = ?"
+                  WHERE id_cuenta_por_cobrar = ?"
             );
             if ($stmt_upd_cxc) {
                 mysqli_stmt_bind_param($stmt_upd_cxc, 'ssddi',
@@ -278,7 +291,7 @@ if ($accion === 'anular_cobro') {
     }
 
     // Verificar que el cobro existe y está Aceptado
-    $rs = mysqli_query($conexion, "SELECT id, estado FROM cobros WHERE id = {$id_cobro}");
+    $rs = mysqli_query($conexion, "SELECT id_cobro, estado FROM cobros WHERE id_cobro = {$id_cobro}");
     if (!$rs || mysqli_num_rows($rs) === 0) {
         header("Location: {$redir}?error=invalido");
         exit();
@@ -290,7 +303,7 @@ if ($accion === 'anular_cobro') {
         exit();
     }
 
-    $stmt = mysqli_prepare($conexion, "UPDATE cobros SET estado = 'Anulado' WHERE id = ?");
+    $stmt = mysqli_prepare($conexion, "UPDATE cobros SET estado = 'Anulado' WHERE id_cobro = ?");
     mysqli_stmt_bind_param($stmt, 'i', $id_cobro);
     $ok = mysqli_stmt_execute($stmt);
     mysqli_stmt_close($stmt);
@@ -334,11 +347,11 @@ if ($accion === 'crear_cuenta') {
 
     // --- Verificar servicio y cliente ---
     $rs_sv = mysqli_query($conexion,
-        "SELECT s.id, s.id_plan, s.id_cliente, p.nombre AS nombre_plan, c.estado AS estado_cliente
+        "SELECT s.id_servicio, s.id_plan, s.id_cliente, p.nombre AS nombre_plan, c.estado AS estado_cliente
            FROM servicios s
-           INNER JOIN planes   p ON s.id_plan    = p.id
-           INNER JOIN clientes c ON s.id_cliente = c.id
-          WHERE s.id = {$id_servicio}"
+           INNER JOIN planes   p ON s.id_plan    = p.id_plan
+           INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+          WHERE s.id_servicio = {$id_servicio}"
     );
 
     if (!$rs_sv || mysqli_num_rows($rs_sv) === 0) {
@@ -348,7 +361,7 @@ if ($accion === 'crear_cuenta') {
 
     $sv_data = mysqli_fetch_assoc($rs_sv);
 
-    if ($sv_data['estado_cliente'] !== 'Activo') {
+    if (strcasecmp($sv_data['estado_cliente'], 'activo') !== 0) {
         header("Location: {$redir}?error=cliente_inactivo");
         exit();
     }
@@ -411,7 +424,7 @@ if ($accion === 'crear_cuenta') {
         $metodo_inicial = 'Efectivo'; // default para pago inicial
         $fecha_hoy = date('Y-m-d');
         $stmt_pago = mysqli_prepare($conexion,
-            "INSERT INTO cuentas_por_cobrar_pagos
+            "INSERT INTO cxc_pagos
                 (id_cuenta, monto_pago, metodo_pago, fecha_pago, usuario)
              VALUES (?, ?, ?, ?, ?)"
         );
@@ -464,11 +477,11 @@ if ($accion === 'registrar_pago') {
 
     // --- Obtener cuenta con datos del servicio, plan y cliente ---
     $rs_cta = mysqli_query($conexion,
-        "SELECT cxc.id, cxc.saldo_pendiente, cxc.monto_pagado, cxc.estado,
+        "SELECT cxc.id_cuenta_por_cobrar, cxc.saldo_pendiente, cxc.monto_pagado, cxc.estado,
                 cxc.id_servicio, cxc.id_cliente, cxc.id_plan,
-                cxc.periodo_inicio, cxc.periodo_fin
+                cxc.periodo_inicio, cxc.periodo_fin, cxc.fecha_limite
            FROM cuentas_por_cobrar cxc
-          WHERE cxc.id = {$id_cuenta}"
+          WHERE cxc.id_cuenta_por_cobrar = {$id_cuenta}"
     );
 
     if (!$rs_cta || mysqli_num_rows($rs_cta) === 0) {
@@ -503,10 +516,10 @@ if ($accion === 'registrar_pago') {
     //               si saldo = 0 → Pagada
     if ($nuevo_saldo <= 0) {
         $nuevo_estado = 'Pagada';
-    } elseif ((float) $cta['monto_pagado'] > 0) {
-        $nuevo_estado = 'Parcial';   // ya tenía abono previo y sigue debiendo
+    } elseif (!empty($cta['fecha_limite']) && $cta['fecha_limite'] < date('Y-m-d')) {
+        $nuevo_estado = 'Vencida';   // sigue debiendo y ya pasó la fecha límite
     } else {
-        $nuevo_estado = 'Parcial';   // este primer abono no cubrió el total → Parcial
+        $nuevo_estado = 'Pendiente'; // el ENUM solo permite Pendiente, Vencida o Pagada
     }
     // Nota: 'Pendiente' solo aplica cuando saldo_pendiente = monto_total (no se ha
     // pagado nada). En cuanto entra el primer abono el estado pasa a Parcial o Pagada.
@@ -519,7 +532,7 @@ if ($accion === 'registrar_pago') {
     $stmt_upd = mysqli_prepare($conexion,
         "UPDATE cuentas_por_cobrar
             SET monto_pagado = ?, saldo_pendiente = ?, estado = ?
-          WHERE id = ?"
+          WHERE id_cuenta_por_cobrar = ?"
     );
     mysqli_stmt_bind_param($stmt_upd, 'ddsi', $nuevo_pagado, $nuevo_saldo, $nuevo_estado, $id_cuenta);
     $ok_upd = mysqli_stmt_execute($stmt_upd);
@@ -532,7 +545,7 @@ if ($accion === 'registrar_pago') {
 
     // --- 2. Registrar abono en cuentas_por_cobrar_pagos (historial de abonos) ---
     $stmt_abono = mysqli_prepare($conexion,
-        "INSERT INTO cuentas_por_cobrar_pagos
+        "INSERT INTO cxc_pagos
             (id_cuenta, monto_pago, metodo_pago, fecha_pago, usuario)
          VALUES (?, ?, ?, ?, ?)"
     );

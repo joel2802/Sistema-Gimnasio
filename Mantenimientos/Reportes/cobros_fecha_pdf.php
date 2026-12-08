@@ -13,17 +13,18 @@ $hasta = mysqli_real_escape_string($conexion, $fecha_hasta);
 $where_sql = "WHERE co.fecha_cobro BETWEEN '$desde' AND '$hasta'";
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
-    $where_sql .= " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b' OR co.usuario LIKE '$b' OR p.nombre LIKE '$b' OR co.metodo_pago LIKE '$b')";
+    $where_sql .= " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b' OR co.usuario LIKE '$b' OR p.nombre LIKE '$b' OR co.metodo_pago LIKE '$b')";
 }
 
 $sql = "SELECT co.fecha_cobro, co.metodo_pago, co.monto, co.usuario,
                p.nombre AS plan,
-               CONCAT(c.nombre,' ',c.apellido) AS cliente
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS cliente
         FROM cobros co
-        INNER JOIN planes   p ON co.id_plan    = p.id
-        INNER JOIN clientes c ON co.id_cliente = c.id
+        INNER JOIN planes   p ON co.id_plan    = p.id_plan
+        INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
         $where_sql
-        ORDER BY co.fecha_cobro DESC, co.id DESC";
+        ORDER BY co.fecha_cobro DESC, co.id_cobro DESC";
 
 $res  = mysqli_query($conexion, $sql);
 if (!$res) die('Error SQL: ' . mysqli_error($conexion));
@@ -72,7 +73,7 @@ $transfer     = array_sum(array_map(fn($r)=>$r['metodo_pago']==='Transferencia'?
             position: absolute;
             left: 0;
             font-size: 26px;
-            color: #00bcd4;
+            color: #e63946;
         }
 
         .header-principal h2 {
@@ -129,7 +130,7 @@ $transfer     = array_sum(array_map(fn($r)=>$r['metodo_pago']==='Transferencia'?
         }
 
         .tabla-datos thead tr {
-            background-color: #00bcd4;
+            background-color: #e63946;
         }
 
         .tabla-datos th {
@@ -138,7 +139,7 @@ $transfer     = array_sum(array_map(fn($r)=>$r['metodo_pago']==='Transferencia'?
             font-weight: 700;
             font-size: 11px;
             text-transform: uppercase;
-            border: 1px solid #00bcd4;
+            border: 1px solid #e63946;
             text-align: left;
             letter-spacing: 0.4px;
             white-space: nowrap;
@@ -206,7 +207,7 @@ $transfer     = array_sum(array_map(fn($r)=>$r['metodo_pago']==='Transferencia'?
 
         /* ── PIE DE PÁGINA ── */
         .footer-reporte {
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             padding-top: 12px;
             text-align: center;
             font-size: 11px;

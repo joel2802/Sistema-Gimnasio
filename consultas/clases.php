@@ -12,7 +12,7 @@ $filtro_valor = trim($_GET['valor'] ?? '');
 
 $campos_validos = [
     'nombre'     => 'ca.nombre',
-    'entrenador' => "CONCAT(e.nombre,' ',e.apellido)",
+    'entrenador' => "CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m)",
     'categoria'  => 'ca.categoria',
 ];
 $campo_sql = $campos_validos[$filtro_campo] ?? 'ca.nombre';
@@ -26,11 +26,11 @@ function contarEstadoClase(mysqli $con, string $estado): int {
     return $row ? (int)$row['t'] : 0;
 }
 
-$tot_activas   = contarEstadoClase($conexion, 'Activo');
-$tot_inactivas = contarEstadoClase($conexion, 'Inactivo');
+$tot_activas   = contarEstadoClase($conexion, 'activo');
+$tot_inactivas = contarEstadoClase($conexion, 'inactivo');
 
 // ── WHERE dinámico ──────────────────────────────────────────────────────────
-$where_parts = [];
+$where_parts = ["ca.estado <> 'eliminado'"];
 $params      = [];
 $tipos       = '';
 
@@ -47,7 +47,8 @@ $pagina_actual = max(1, (int)($_GET['pagina'] ?? 1));
 
 $sql_count = "SELECT COUNT(*) AS t
               FROM clases_actividades ca
-              LEFT JOIN entrenadores e ON ca.entrenador_id = e.id
+              LEFT JOIN entrenadores e ON ca.id_entrenador = e.id_entrenador
+              LEFT JOIN persona pe ON e.id_persona = pe.id_persona
               $where";
 
 if (!empty($params)) {
@@ -67,11 +68,12 @@ $pagina_actual = min($pagina_actual, $total_paginas);
 $offset        = ($pagina_actual - 1) * $por_pagina;
 
 // ── Consulta principal ──────────────────────────────────────────────────────
-$sql = "SELECT ca.id, ca.nombre, ca.descripcion, ca.categoria, ca.nivel,
+$sql = "SELECT ca.id_clase_actividad AS id, ca.nombre, ca.descripcion, ca.categoria, ca.nivel,
                ca.duracion_minutos, ca.capacidad_maxima, ca.costo_extra, ca.estado,
-               CONCAT(e.nombre,' ',e.apellido) AS entrenador
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS entrenador
         FROM clases_actividades ca
-        LEFT JOIN entrenadores e ON ca.entrenador_id = e.id
+        LEFT JOIN entrenadores e ON ca.id_entrenador = e.id_entrenador
+        LEFT JOIN persona pe ON e.id_persona = pe.id_persona
         $where
         ORDER BY ca.nombre ASC
         LIMIT ? OFFSET ?";
@@ -106,7 +108,7 @@ if (!empty($_GET['ajax'])) {
                 <td>' . htmlspecialchars($c['entrenador'] ?? '-') . '</td>
                 <td>' . ($c['duracion_minutos'] ? $c['duracion_minutos'] . ' min' : '-') . '</td>
                 <td>' . ($c['capacidad_maxima'] ?? '-') . '</td>
-                <td><span class="badge ' . $badge . '">' . ($c['estado'] ?? 'Inactivo') . '</span></td>
+                <td><span class="badge ' . $badge . '">' . ucfirst($c['estado'] ?? 'inactivo') . '</span></td>
             </tr>';
         }
     }
@@ -159,17 +161,17 @@ if (!empty($_GET['ajax'])) {
         .filtros-box label{font-size:.82rem;font-weight:600;color:#555;display:block;margin-bottom:4px;}
         .filtros-box select,.filtros-box input[type=text]{border:1px solid #d0d7e2;border-radius:8px;padding:9px 12px;font-size:.9rem;background:#f8f9fc;outline:none;}
         .filtros-box select{min-width:190px;} .filtros-box input[type=text]{flex:1;min-width:320px;}
-        .btn-buscar{background:#17a2b8;color:#fff;border:none;border-radius:8px;padding:9px 22px;font-size:.9rem;font-weight:600;cursor:pointer;align-self:flex-end;flex-shrink:0;white-space:nowrap;width:auto;display:inline-block;}
-        .btn-buscar:hover{background:#138496;}
+        .btn-buscar{background:#e63946;color:#fff;border:none;border-radius:8px;padding:9px 22px;font-size:.9rem;font-weight:600;cursor:pointer;align-self:flex-end;flex-shrink:0;white-space:nowrap;width:auto;display:inline-block;}
+        .btn-buscar:hover{background:#c62a36;}
         .tabla-box{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.07);overflow:hidden;}
         .tabla-header{display:flex;align-items:center;gap:10px;padding:18px 24px;border-bottom:1px solid #eee;}
         .tabla-header h2{font-size:1.1rem;font-weight:700;color:#1a1a2e;margin:0;}
         .tabla-header .sub{font-size:.8rem;color:#999;margin-left:auto;}
         table{width:100%;border-collapse:collapse;}
-        thead{background:#17a2b8;}
+        thead{background:#e63946;}
         thead th{color:#fff;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:12px 14px;text-align:left;}
         tbody tr{border-bottom:1px solid #f0f2f5;transition:background .15s;}
-        tbody tr:hover{background:#f7fbfc;}
+        tbody tr:hover{background:#fff5f5;}
         tbody td{padding:11px 14px;font-size:.88rem;color:#333;}
         .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:.75rem;font-weight:700;}
         .badge.activo{background:#d4edda;color:#155724;}
@@ -177,8 +179,8 @@ if (!empty($_GET['ajax'])) {
         .paginacion{display:flex;align-items:center;justify-content:space-between;padding:14px 24px;border-top:1px solid #eee;font-size:.83rem;color:#666;}
         .paginacion-btns{display:flex;gap:4px;}
         .paginacion-btns a,.paginacion-btns span{display:inline-block;padding:5px 12px;border-radius:6px;border:1px solid #d0d7e2;text-decoration:none;color:#333;font-size:.82rem;}
-        .paginacion-btns span.activo{background:#17a2b8;color:#fff;border-color:#17a2b8;font-weight:700;}
-        .paginacion-btns a:hover{background:#f0f2f5;}
+        .paginacion-btns span.activo{background:#e63946;color:#fff;border-color:#e63946;font-weight:700;}
+        .paginacion-btns a:hover{background:#fdecea;border-color:#e63946;}
         .empty{text-align:center;padding:30px;color:#999;font-size:.9rem;}
     </style>
 </head>
@@ -244,7 +246,7 @@ if (!empty($_GET['ajax'])) {
                         <td><?= htmlspecialchars($c['entrenador'] ?? '-') ?></td>
                         <td><?= $c['duracion_minutos'] ? $c['duracion_minutos'] . ' min' : '-' ?></td>
                         <td><?= $c['capacidad_maxima'] ?? '-' ?></td>
-                        <td><span class="badge <?= strtolower($c['estado'] ?? 'inactivo') ?>"><?= $c['estado'] ?? 'Inactivo' ?></span></td>
+                        <td><span class="badge <?= strtolower($c['estado'] ?? 'inactivo') ?>"><?= ucfirst($c['estado'] ?? 'inactivo') ?></span></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 </tbody>

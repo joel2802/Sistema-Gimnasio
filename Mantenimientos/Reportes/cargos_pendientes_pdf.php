@@ -12,10 +12,12 @@ if ($filtro === 'Vencida')   $where .= " AND COALESCE(NULLIF(cxc.estado,''),'Pen
 
 if ($busqueda !== '') {
     $b_esc = mysqli_real_escape_string($conexion, $busqueda);
-    $where .= " AND (c.nombre LIKE '%$b_esc%' OR c.apellido LIKE '%$b_esc%' OR c.celular LIKE '%$b_esc%' OR p.nombre LIKE '%$b_esc%')";
+    $where .= " AND (pe.nombre LIKE '%$b_esc%' OR pe.nombre_dos LIKE '%$b_esc%' OR pe.apellido_p LIKE '%$b_esc%' OR pe.apellido_m LIKE '%$b_esc%' OR c.celular LIKE '%$b_esc%' OR p.nombre LIKE '%$b_esc%')";
 }
 
-$sql = "SELECT c.nombre, c.apellido, c.celular,
+$sql = "SELECT CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+                   CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+                   c.celular,
                p.nombre AS plan,
                cxc.periodo_inicio, cxc.periodo_fin,
                cxc.monto_total, cxc.monto_pagado, cxc.saldo_pendiente,
@@ -23,8 +25,9 @@ $sql = "SELECT c.nombre, c.apellido, c.celular,
                COALESCE(NULLIF(cxc.fecha_limite,''), cxc.periodo_fin) AS vence,
                DATEDIFF(CURDATE(), COALESCE(NULLIF(cxc.fecha_limite,''), cxc.periodo_fin)) AS dias_vencido
         FROM cuentas_por_cobrar cxc
-        INNER JOIN clientes c ON cxc.id_cliente = c.id
-        INNER JOIN planes   p ON cxc.id_plan    = p.id
+        INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+        INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
         $where
         ORDER BY dias_vencido DESC, cxc.saldo_pendiente DESC";
 
@@ -106,7 +109,7 @@ $total_reg    = count($rows);
         }
 
         .tabla-principal th { 
-            background-color: #00bcd4 !important; 
+            background-color: #e63946 !important; 
             color: #fff !important; 
             padding: 10px 8px; 
             font-size: 11px; 
@@ -159,7 +162,7 @@ $total_reg    = count($rows);
 
         .footer-line {
             margin-top: 30px;
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             padding-top: 8px;
             text-align: center;
             font-size: 11px;

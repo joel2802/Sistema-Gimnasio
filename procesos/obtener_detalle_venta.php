@@ -5,26 +5,26 @@ header('Content-Type: application/json; charset=utf-8');
 
 if (!isset($_SESSION['usuario'])) {
     http_response_code(401);
-    echo json_encode(['error' => 'no_autenticado']);
+    echo json_encode([]);
     exit();
 }
 
 require_once '../config/conexion.php';
 /** @var mysqli $conexion */
 
-$id_venta = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+$id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 
-if ($id_venta <= 0) {
-    http_response_code(400);
-    echo json_encode(['error' => 'id_invalido']);
+if ($id <= 0) {
+    echo json_encode([]);
     exit();
 }
 
-$sql = "SELECT nombre_producto, cantidad, precio_unitario, subtotal
+$sql = "SELECT id_producto, nombre_producto, precio_unitario, cantidad, subtotal
         FROM venta_detalle
-        WHERE id_venta = ?";
+        WHERE id_venta = ?
+        ORDER BY id_venta_detalle ASC";
 $stmt = mysqli_prepare($conexion, $sql);
-mysqli_stmt_bind_param($stmt, "i", $id_venta);
+mysqli_stmt_bind_param($stmt, "i", $id);
 mysqli_stmt_execute($stmt);
 $resultado = mysqli_stmt_get_result($stmt);
 
@@ -33,4 +33,7 @@ while ($fila = mysqli_fetch_assoc($resultado)) {
     $items[] = $fila;
 }
 
-echo json_encode($items);
+mysqli_stmt_close($stmt);
+mysqli_close($conexion);
+
+echo json_encode($items, JSON_UNESCAPED_UNICODE);

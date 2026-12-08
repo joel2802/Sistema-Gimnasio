@@ -19,14 +19,15 @@ $hasta = mysqli_real_escape_string($conexion, $fecha_hasta);
 $where_sql = "WHERE co.fecha_cobro BETWEEN '$desde' AND '$hasta'";
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
-    $where_sql .= " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b' OR co.usuario LIKE '$b' OR p.nombre LIKE '$b' OR co.metodo_pago LIKE '$b')";
+    $where_sql .= " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b' OR co.usuario LIKE '$b' OR p.nombre LIKE '$b' OR co.metodo_pago LIKE '$b')";
 }
 
 // 1. Contar total de registros filtrados
 $sql_count = "SELECT COUNT(*) AS total 
               FROM cobros co
-              INNER JOIN planes   p ON co.id_plan    = p.id
-              INNER JOIN clientes c ON co.id_cliente = c.id
+              INNER JOIN planes   p ON co.id_plan    = p.id_plan
+              INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
               $where_sql";
 $res_count = mysqli_query($conexion, $sql_count);
 $row_count = mysqli_fetch_assoc($res_count);
@@ -42,12 +43,13 @@ $offset = ($pagina - 1) * $por_pagina;
 // 2. Consulta de registros para la página actual
 $sql = "SELECT co.fecha_cobro, co.metodo_pago, co.monto, co.usuario,
                p.nombre AS plan,
-               CONCAT(c.nombre,' ',c.apellido) AS cliente
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS cliente
         FROM cobros co
-        INNER JOIN planes   p ON co.id_plan    = p.id
-        INNER JOIN clientes c ON co.id_cliente = c.id
+        INNER JOIN planes   p ON co.id_plan    = p.id_plan
+        INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
         $where_sql
-        ORDER BY co.fecha_cobro DESC, co.id DESC
+        ORDER BY co.fecha_cobro DESC, co.id_cobro DESC
         LIMIT $offset, $por_pagina";
 
 $res  = mysqli_query($conexion, $sql);
@@ -61,8 +63,9 @@ $sql_kpi = "SELECT
                 SUM(CASE WHEN co.metodo_pago = 'Tarjeta' THEN co.monto ELSE 0 END) as total_tarjeta,
                 SUM(CASE WHEN co.metodo_pago = 'Transferencia' THEN co.monto ELSE 0 END) as total_transfer
             FROM cobros co
-            INNER JOIN planes   p ON co.id_plan    = p.id
-            INNER JOIN clientes c ON co.id_cliente = c.id
+            INNER JOIN planes   p ON co.id_plan    = p.id_plan
+            INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
             $where_sql";
 $res_kpi = mysqli_query($conexion, $sql_kpi);
 $dat_kpi = mysqli_fetch_assoc($res_kpi);
@@ -256,7 +259,7 @@ $kpi_transfer = (float)($dat_kpi['total_transfer'] ?? 0);
         }
 
         .rep-tabla-ref thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .rep-tabla-ref th {
@@ -284,7 +287,7 @@ $kpi_transfer = (float)($dat_kpi['total_transfer'] ?? 0);
         }
 
         .rep-tabla-ref tbody tr:hover {
-            background-color: #f9fbfd;
+            background-color: #fff5f5;
         }
 
         .badge-plan {

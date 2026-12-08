@@ -31,7 +31,7 @@ if ($accion === 'cambiar_estado') {
         exit();
     }
 
-    $sql = "UPDATE proveedores SET estado = ? WHERE id = ?";
+    $sql = "UPDATE proveedores SET estado = ? WHERE id_proveedor = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
 
@@ -80,19 +80,38 @@ if ($es_actualizar && empty($id)) {
     exit();
 }
 
-// Categoría: debe existir en el mantenimiento de categorías
-$sql_cat = "SELECT id FROM categorias WHERE nombre = ?";
+// Categoría: debe existir en el mantenimiento de categorías y estar Activa
+// (o ser la que este proveedor ya tenía al editarlo)
+$sql_cat = "SELECT estado FROM categorias WHERE nombre = ?";
 $stmt_cat = mysqli_prepare($conexion, $sql_cat);
 mysqli_stmt_bind_param($stmt_cat, "s", $categoria);
 mysqli_stmt_execute($stmt_cat);
-$res_cat = mysqli_stmt_get_result($stmt_cat);
+$fila_cat = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cat));
+mysqli_stmt_close($stmt_cat);
 
-if (mysqli_num_rows($res_cat) === 0) {
-    mysqli_stmt_close($stmt_cat);
+if (!$fila_cat) {
     header("Location: $redirigir?error=categoria_invalida$sufijo_editar");
     exit();
 }
-mysqli_stmt_close($stmt_cat);
+
+if (strtolower(trim((string) $fila_cat['estado'])) !== 'activo') {
+    $categoria_ya_asignada = false;
+
+    if ($es_actualizar) {
+        $stmt_prov = mysqli_prepare($conexion, "SELECT categoria FROM proveedores WHERE id_proveedor = ?");
+        mysqli_stmt_bind_param($stmt_prov, "i", $id);
+        mysqli_stmt_execute($stmt_prov);
+        $fila_prov = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_prov));
+        mysqli_stmt_close($stmt_prov);
+
+        $categoria_ya_asignada = $fila_prov && strcasecmp($fila_prov['categoria'], $categoria) === 0;
+    }
+
+    if (!$categoria_ya_asignada) {
+        header("Location: $redirigir?error=categoria_invalida$sufijo_editar");
+        exit();
+    }
+}
 
 // Correo: si viene, debe tener formato válido
 if ($correo !== '' && !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
@@ -108,7 +127,7 @@ if (!in_array($estado, ['Activo', 'Inactivo'], true)) {
 }
 
 // RNC: no puede repetirse en otro proveedor
-$sql_dup = "SELECT id FROM proveedores WHERE rnc = ?" . ($es_actualizar ? " AND id != ?" : "");
+$sql_dup = "SELECT id_proveedor FROM proveedores WHERE rnc = ?" . ($es_actualizar ? " AND id_proveedor != ?" : "");
 $stmt_dup = mysqli_prepare($conexion, $sql_dup);
 if ($es_actualizar) {
     mysqli_stmt_bind_param($stmt_dup, "si", $rnc, $id);
@@ -135,6 +154,9 @@ if ($es_actualizar) {
     $nombre_foto = null;
 }
 
+$nombre_foto_nueva      = null;
+$foto_anterior_a_borrar = null;
+
 if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
 
     $tipos_permitidos = ['image/jpeg', 'image/png', 'image/webp'];
@@ -159,9 +181,8 @@ if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
         exit();
     }
 
-    if ($es_actualizar && $nombre_foto && file_exists('../recursos/imagenes/proveedores/' . $nombre_foto)) {
-        unlink('../recursos/imagenes/proveedores/' . $nombre_foto);
-    }
+    // El logo anterior se borra DESPUÉS de guardar con éxito (más abajo)
+    $foto_anterior_a_borrar = $es_actualizar ? $nombre_foto : null;
 
     $nombre_foto = $nombre_foto_nueva;
 }
@@ -186,7 +207,7 @@ if (!$es_actualizar) {
 
     $sql = "UPDATE proveedores
             SET rnc = ?, nombre_empresa = ?, categoria = ?, contacto = ?, telefono = ?, correo = ?, direccion = ?, estado = ?, foto = ?
-            WHERE id = ?";
+            WHERE id_proveedor = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param(
         $stmt,
@@ -197,9 +218,24 @@ if (!$es_actualizar) {
     $mensaje_exito = 'exito=actualizado';
 }
 
-if (mysqli_stmt_execute($stmt)) {
+$guardado = false;
+try {
+    $guardado = mysqli_stmt_execute($stmt);
+} catch (mysqli_sql_exception $e) {
+    $guardado = false; // p. ej. RNC duplicado (UNIQUE)
+}
+
+if ($guardado) {
+    // Ahora sí: borrar el logo anterior para no acumular archivos huérfanos
+    if ($foto_anterior_a_borrar && file_exists('../recursos/imagenes/proveedores/' . $foto_anterior_a_borrar)) {
+        unlink('../recursos/imagenes/proveedores/' . $foto_anterior_a_borrar);
+    }
     header("Location: $redirigir?$mensaje_exito");
 } else {
+    // No dejar el logo nuevo si no se guardó
+    if ($nombre_foto_nueva && file_exists('../recursos/imagenes/proveedores/' . $nombre_foto_nueva)) {
+        unlink('../recursos/imagenes/proveedores/' . $nombre_foto_nueva);
+    }
     header("Location: $redirigir?error=guardar$sufijo_editar");
 }
 

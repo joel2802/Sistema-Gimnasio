@@ -8,22 +8,25 @@ $filtro_estado = isset($_GET['estado']) ? $_GET['estado'] : 'Todos';
 
 $where_sql = "WHERE 1=1";
 if ($filtro_estado === 'Activa')  { $where_sql .= " AND s.estado = 'Activo' AND s.fecha_vencimiento >= CURDATE()"; }
-if ($filtro_estado === 'Vencida') { $where_sql .= " AND (s.estado = 'Inactivo' OR s.fecha_vencimiento < CURDATE())"; }
+if ($filtro_estado === 'Vencida') { $where_sql .= " AND (s.estado IN ('Inactivo','Vencido') OR s.fecha_vencimiento < CURDATE())"; }
 
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
-    $where_sql .= " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b' OR c.cedula LIKE '$b' OR p.nombre LIKE '$b')";
+    $where_sql .= " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b' OR pe.cedula LIKE '$b' OR p.nombre LIKE '$b')";
 }
 
-$sql = "SELECT s.id, s.fecha_inicio, s.fecha_vencimiento, s.estado AS estado_servicio,
-               c.nombre, c.apellido, c.celular, c.cedula,
+$sql = "SELECT s.id_servicio, s.fecha_inicio, s.fecha_vencimiento, s.estado AS estado_servicio,
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               c.celular, pe.cedula,
                p.nombre AS plan, p.precio,
                DATEDIFF(s.fecha_vencimiento, CURDATE()) AS dias_restantes
         FROM servicios s
-        INNER JOIN clientes c ON s.id_cliente = c.id
-        INNER JOIN planes   p ON s.id_plan = p.id
+        INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+        INNER JOIN planes   p ON s.id_plan = p.id_plan
         $where_sql
-        ORDER BY dias_restantes ASC, c.apellido ASC";
+        ORDER BY dias_restantes ASC, pe.apellido_p ASC";
 
 $res  = mysqli_query($conexion, $sql);
 if (!$res) die('Error SQL: ' . mysqli_error($conexion));
@@ -80,7 +83,7 @@ foreach ($rows as $r) {
             position: absolute;
             left: 0;
             font-size: 26px;
-            color: #00bcd4;
+            color: #e63946;
         }
 
         .header-principal h2 {
@@ -137,7 +140,7 @@ foreach ($rows as $r) {
         }
 
         .tabla-datos thead tr {
-            background-color: #00bcd4;
+            background-color: #e63946;
         }
 
         .tabla-datos th {
@@ -146,7 +149,7 @@ foreach ($rows as $r) {
             font-weight: 700;
             font-size: 11px;
             text-transform: uppercase;
-            border: 1px solid #00bcd4;
+            border: 1px solid #e63946;
             text-align: left;
             letter-spacing: 0.4px;
             white-space: nowrap;
@@ -220,7 +223,7 @@ foreach ($rows as $r) {
 
         /* ── PIE DE PÁGINA ── */
         .footer-reporte {
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             padding-top: 12px;
             text-align: center;
             font-size: 11px;

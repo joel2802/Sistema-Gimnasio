@@ -44,7 +44,7 @@ mysqli_stmt_close($stmt_res);
 // ── RANKING POR PLAN ─────────────────────────────────────────────────
 $stmt_planes = mysqli_prepare($conexion,
     "SELECT p.nombre AS nombre_plan, COUNT(*) AS cantidad, SUM(co.monto) AS total
-     FROM cobros co INNER JOIN planes p ON co.id_plan=p.id
+     FROM cobros co INNER JOIN planes p ON co.id_plan=p.id_plan
      WHERE MONTH(co.fecha_cobro)=? AND YEAR(co.fecha_cobro)=?
      GROUP BY co.id_plan,p.nombre ORDER BY total DESC");
 mysqli_stmt_bind_param($stmt_planes,"ii",$mes_filtro,$anio_filtro);
@@ -58,20 +58,21 @@ $params_tipos   = 'ii';
 $params_valores = [$mes_filtro,$anio_filtro];
 if ($busqueda !== '') {
     $like = '%'.strtolower($busqueda).'%';
-    $where_busqueda = " AND (LOWER(CONCAT(c.nombre,' ',c.apellido)) LIKE ? OR LOWER(c.celular) LIKE ? OR LOWER(p.nombre) LIKE ?)";
+    $where_busqueda = " AND (LOWER(CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m)) LIKE ? OR LOWER(c.celular) LIKE ? OR LOWER(p.nombre) LIKE ?)";
     $params_tipos  .= 'sss';
     $params_valores[] = $like; $params_valores[] = $like; $params_valores[] = $like;
 }
 $stmt_det = mysqli_prepare($conexion,
     "SELECT co.*, p.nombre AS nombre_plan,
-            CONCAT(c.nombre,' ',c.apellido) AS nombre_cliente,
+            CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS nombre_cliente,
             c.celular AS telefono_cliente
      FROM cobros co
-     INNER JOIN planes   p ON co.id_plan=p.id
-     INNER JOIN clientes c ON co.id_cliente=c.id
+     INNER JOIN planes   p ON co.id_plan=p.id_plan
+     INNER JOIN clientes c ON co.id_cliente=c.id_cliente
+     INNER JOIN persona  pe ON c.id_persona = pe.id_persona
      WHERE MONTH(co.fecha_cobro)=? AND YEAR(co.fecha_cobro)=?
      $where_busqueda
-     ORDER BY co.fecha_cobro DESC, co.id DESC");
+     ORDER BY co.fecha_cobro DESC, co.id_cobro DESC");
 mysqli_stmt_bind_param($stmt_det,$params_tipos,...$params_valores);
 mysqli_stmt_execute($stmt_det);
 $cobros_detalle = mysqli_fetch_all(mysqli_stmt_get_result($stmt_det),MYSQLI_ASSOC);
@@ -304,7 +305,7 @@ if (isset($_GET['export']) && $_GET['export']==='csv') {
         }
 
         .t-cobros thead tr {
-            background: #17a2b8;
+            background: #e63946;
         }
 
         .t-cobros thead th {
@@ -388,8 +389,8 @@ if (isset($_GET['export']) && $_GET['export']==='csv') {
             cursor: pointer;
         }
 
-        .pag-lista li a:hover           { background: #e8f6f8; border-color: #17a2b8; color: #17a2b8; }
-        .pag-lista li.pag-act span      { background: #17a2b8; color: #fff; border-color: #17a2b8; font-weight: 700; }
+        .pag-lista li a:hover           { background: #fdecea; border-color: #e63946; color: #e63946; }
+        .pag-lista li.pag-act span      { background: #e63946; color: #fff; border-color: #e63946; font-weight: 700; }
         .pag-lista li.pag-dis span      { color: #bbb; background: #f9f9f9; cursor: default; }
     </style>
 </head>
@@ -404,63 +405,79 @@ if (isset($_GET['export']) && $_GET['export']==='csv') {
             <span>MI GIMNASIO</span>
         </div>
         <ul class="menu">
-            <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-            <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-            <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-            <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-            <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
+            <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+            <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+            <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+            <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+            <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+            <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+            <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+            <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
             <li class="menu-item">
-                <a href="#" class="submenu-toggle">🗂️ Mantenimientos<span class="flecha">▾</span></a>
-                <ul class="submenu" style="display:none;">
-                    <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                    <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                    <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                    <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                    <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                    <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                    <li><a href="../Categorias/listar.php">🏷️ Categorías</a></li>
-                    <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                </ul>
-            </li>
-
-            <li class="menu-item abierto">
-                <a href="#" class="submenu-toggle">📈 Reportes<span class="flecha">▾</span></a>
+                <a href="#" class="submenu-toggle">
+                    <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
+                    <span class="flecha">▾</span>
+                </a>
                 <ul class="submenu">
-                    <li><a href="balance_pendiente.php">💰 Balance Pendiente</a></li>
-                    <li><a href="clientes.php">👥 Clientes</a></li>
-                    <li><a href="membresias.php">🏷️ Membresías</a></li>
-                    <li><a href="cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                    <li><a href="ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                    <li><a href="compras_fecha.php">📦 Compras por Fecha</a></li>
-                    <li><a href="cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                    <li><a href="cobros_mes.php" class="activo" style="color:#2f6fed;font-weight:bold;">📊 Cobros por Mes</a></li>
+                    <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                    <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                    <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                    <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                    <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                    <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                    <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                    <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                    <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                    <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                    <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                 </ul>
             </li>
 
+            <!-- ✅ REPORTES -->
+            <li class="menu-item abierto">
+                <a href="#" class="submenu-toggle">
+                    <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
+                    <span class="flecha">▾</span>
+                </a>
+                <ul class="submenu">
+                    <li><a href="balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                    <li><a href="clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                    <li><a href="membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                    <li><a href="cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                    <li><a href="ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                    <li><a href="compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                    <li><a href="cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                    <li><a href="cobros_mes.php" class="activo"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
+                </ul>
+            </li>
 
             <!-- ✅ CONSULTAS -->
-                <li class="menu-item">
-                    <a href="#" class="submenu-toggle">
-                        🔍 Consultas
-                        <span class="flecha">▾</span>
-                    </a>
-                    <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
-                    </ul>
-                </li>
+            <li class="menu-item">
+                <a href="#" class="submenu-toggle">
+                    <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
+                    <span class="flecha">▾</span>
+                </a>
+                <ul class="submenu">
+                    <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                    <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                    <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                    <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                    <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                    <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                    <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                    <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                    <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                </ul>
+            </li>
 
-            <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+            <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
         </ul>
     </aside>
+
+<!-- Iconos (librería local, funciona sin internet) -->
+<script src="../../recursos/scripts/lucide.min.js"></script>
+<script>lucide.createIcons();</script>
 
     <!-- CONTENIDO -->
     <main class="contenido">

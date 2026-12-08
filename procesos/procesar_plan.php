@@ -34,7 +34,7 @@ if ($accion === 'cambiar_estado') {
         exit();
     }
 
-    $sql = "UPDATE planes SET estado = ? WHERE id = ?";
+    $sql = "UPDATE planes SET estado = ? WHERE id_plan = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
 
@@ -100,6 +100,8 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
     // ============================================
     $nombre_foto = $es_actualizar ? trim($_POST['foto_actual'] ?? '') : null;
     $nombre_foto = ($nombre_foto !== '' && $nombre_foto !== null) ? $nombre_foto : null;
+    $nombre_foto_nueva      = null;
+    $foto_anterior_a_borrar = null;
 
     if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
 
@@ -125,17 +127,15 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
             exit();
         }
 
-        // Si estamos editando y había una foto anterior, la borramos para no acumular archivos huérfanos
-        if ($es_actualizar && $nombre_foto && file_exists('../recursos/imagenes/planes/' . $nombre_foto)) {
-            unlink('../recursos/imagenes/planes/' . $nombre_foto);
-        }
+        // La foto anterior se borra DESPUÉS de guardar con éxito (más abajo)
+        $foto_anterior_a_borrar = $es_actualizar ? $nombre_foto : null;
 
         $nombre_foto = $nombre_foto_nueva;
     }
 
     if ($es_actualizar) {
 
-        $sql = "UPDATE planes SET nombre = ?, descripcion = ?, precio = ?, estado = ?, foto = ? WHERE id = ?";
+        $sql = "UPDATE planes SET nombre = ?, descripcion = ?, precio = ?, estado = ?, foto = ? WHERE id_plan = ?";
         $stmt = mysqli_prepare($conexion, $sql);
 
         if (!$stmt) {
@@ -159,9 +159,17 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
     }
 
     if (mysqli_stmt_execute($stmt)) {
+        // Ahora sí: borrar la foto anterior para no acumular archivos huérfanos
+        if ($foto_anterior_a_borrar && file_exists('../recursos/imagenes/planes/' . $foto_anterior_a_borrar)) {
+            unlink('../recursos/imagenes/planes/' . $foto_anterior_a_borrar);
+        }
         $exito = $es_actualizar ? 'actualizado' : 'guardado';
         header("Location: ../Mantenimientos/Planes/listar.php?exito=" . $exito);
     } else {
+        // No dejar la foto nueva si no se guardó
+        if ($nombre_foto_nueva && file_exists('../recursos/imagenes/planes/' . $nombre_foto_nueva)) {
+            unlink('../recursos/imagenes/planes/' . $nombre_foto_nueva);
+        }
         header("Location: ../Mantenimientos/Planes/listar.php?error=guardar" . $redir_extra);
     }
 

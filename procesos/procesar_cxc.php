@@ -74,10 +74,10 @@ if ($accion === 'crear') {
     $observaciones_sql = $observaciones !== '' ? $observaciones : null;
 
     // Verificar que el servicio exista y el cliente esté Activo
-    $sql_sv = "SELECT s.id, s.id_plan, s.id_cliente, c.estado AS estado_cliente
+    $sql_sv = "SELECT s.id_servicio, s.id_plan, s.id_cliente, c.estado AS estado_cliente
                FROM servicios s
-               INNER JOIN clientes c ON s.id_cliente = c.id
-               WHERE s.id = ?";
+               INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+               WHERE s.id_servicio = ?";
     $stmt_sv = mysqli_prepare($conexion, $sql_sv);
     mysqli_stmt_bind_param($stmt_sv, "i", $id_servicio);
     mysqli_stmt_execute($stmt_sv);
@@ -89,7 +89,7 @@ if ($accion === 'crear') {
         exit();
     }
 
-    if ($servicio['estado_cliente'] === 'Inactivo') {
+    if (strtolower($servicio['estado_cliente']) !== 'activo') {
         header("Location: $redirigir?error=cliente_inactivo");
         exit();
     }
@@ -122,7 +122,7 @@ if ($accion === 'crear') {
         $stmt_ins = mysqli_prepare($conexion, $sql_ins);
         mysqli_stmt_bind_param(
             $stmt_ins, "iiidddssss" . "s",
-            $servicio['id'],
+            $servicio['id_servicio'],
             $servicio['id_plan'],
             $servicio['id_cliente'],
             $monto_total,
@@ -138,14 +138,32 @@ if ($accion === 'crear') {
         if (!mysqli_stmt_execute($stmt_ins)) {
             throw new Exception(mysqli_error($conexion));
         }
+        $id_cuenta_nueva = (int) mysqli_insert_id($conexion);
         mysqli_stmt_close($stmt_ins);
+
+        // 1b. Registrar el pago inicial (si lo hubo) en el historial de pagos
+        if ($monto_pagado > 0) {
+            $metodo_ini = trim($_POST['metodo_pago'] ?? 'Efectivo');
+            if (!in_array($metodo_ini, ['Efectivo', 'Tarjeta', 'Transferencia'], true)) {
+                $metodo_ini = 'Efectivo';
+            }
+            $fecha_hoy = date('Y-m-d');
+            $stmt_pi = mysqli_prepare($conexion,
+                "INSERT INTO cxc_pagos (id_cuenta, monto_pago, metodo_pago, fecha_pago, usuario)
+                 VALUES (?, ?, ?, ?, ?)");
+            mysqli_stmt_bind_param($stmt_pi, "idsss", $id_cuenta_nueva, $monto_pagado, $metodo_ini, $fecha_hoy, $cajero);
+            if (!mysqli_stmt_execute($stmt_pi)) {
+                throw new Exception(mysqli_error($conexion));
+            }
+            mysqli_stmt_close($stmt_pi);
+        }
 
         // 2. Activar el servicio y actualizar el periodo aunque no haya pagado
         $sql_upd = "UPDATE servicios
                     SET fecha_inicio = ?, fecha_vencimiento = ?, estado = 'Activo'
-                    WHERE id = ?";
+                    WHERE id_servicio = ?";
         $stmt_upd = mysqli_prepare($conexion, $sql_upd);
-        mysqli_stmt_bind_param($stmt_upd, "ssi", $periodo_inicio, $periodo_fin, $servicio['id']);
+        mysqli_stmt_bind_param($stmt_upd, "ssi", $periodo_inicio, $periodo_fin, $servicio['id_servicio']);
 
         if (!mysqli_stmt_execute($stmt_upd)) {
             throw new Exception(mysqli_error($conexion));
@@ -199,7 +217,7 @@ if ($accion === 'pagar') {
     $monto_pago = (float) $monto_pago;
 
     // Verificar que la cuenta exista y esté Pendiente
-    $sql_cta = "SELECT * FROM cuentas_por_cobrar WHERE id = ? AND estado = 'Pendiente'";
+    $sql_cta = "SELECT * FROM cuentas_por_cobrar WHERE id_cuenta_por_cobrar = ? AND estado IN ('Pendiente','Vencida')";
     $stmt_cta = mysqli_prepare($conexion, $sql_cta);
     mysqli_stmt_bind_param($stmt_cta, "i", $id_cuenta);
     mysqli_stmt_execute($stmt_cta);
@@ -224,17 +242,16 @@ if ($accion === 'pagar') {
     try {
 
         // 1. Registrar el pago
-        $sql_pago = "INSERT INTO cuentas_por_cobrar_pagos
-                         (id_cuenta, id_cliente, fecha_pago, monto_pagado, metodo_pago, usuario)
-                     VALUES (?, ?, ?, ?, ?, ?)";
+        $sql_pago = "INSERT INTO cxc_pagos
+                         (id_cuenta, monto_pago, metodo_pago, fecha_pago, usuario)
+                     VALUES (?, ?, ?, ?, ?)";
         $stmt_pago = mysqli_prepare($conexion, $sql_pago);
         mysqli_stmt_bind_param(
-            $stmt_pago, "iisdss",
-            $cuenta['id'],
-            $cuenta['id_cliente'],
-            $fecha_pago,
+            $stmt_pago, "idsss",
+            $cuenta['id_cuenta_por_cobrar'],
             $monto_pago,
             $metodo_pago,
+            $fecha_pago,
             $cajero
         );
 
@@ -247,9 +264,9 @@ if ($accion === 'pagar') {
         $nuevo_pagado = (float) $cuenta['monto_pagado'] + $monto_pago;
         $sql_cierro = "UPDATE cuentas_por_cobrar
                        SET monto_pagado = ?, saldo_pendiente = 0, estado = 'Pagada'
-                       WHERE id = ?";
+                       WHERE id_cuenta_por_cobrar = ?";
         $stmt_cierro = mysqli_prepare($conexion, $sql_cierro);
-        mysqli_stmt_bind_param($stmt_cierro, "di", $nuevo_pagado, $cuenta['id']);
+        mysqli_stmt_bind_param($stmt_cierro, "di", $nuevo_pagado, $cuenta['id_cuenta_por_cobrar']);
 
         if (!mysqli_stmt_execute($stmt_cierro)) {
             throw new Exception(mysqli_error($conexion));
@@ -282,7 +299,7 @@ if ($accion === 'vencer') {
         exit();
     }
 
-    $sql_v = "UPDATE cuentas_por_cobrar SET estado = 'Vencida' WHERE id = ? AND estado = 'Pendiente'";
+    $sql_v = "UPDATE cuentas_por_cobrar SET estado = 'Vencida' WHERE id_cuenta_por_cobrar = ? AND estado = 'Pendiente'";
     $stmt_v = mysqli_prepare($conexion, $sql_v);
     mysqli_stmt_bind_param($stmt_v, "i", $id_cuenta);
 

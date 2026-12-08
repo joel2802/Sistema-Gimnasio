@@ -33,7 +33,7 @@ if ($accion === 'cambiar_estado') {
         exit();
     }
 
-    $sql  = "UPDATE horarios_clases SET estado = ? WHERE id = ?";
+    $sql  = "UPDATE horarios_clases SET estado = ? WHERE id_horario_clase = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
 
@@ -98,6 +98,35 @@ if ($cupos < 0) {
 }
 
 // ============================================
+// Conflictos: la tabla no tiene UNIQUE, así que se valida aquí.
+// Un horario Activo no puede solaparse (mismo día y horas cruzadas)
+// con otro Activo que use la misma aula o el mismo entrenador.
+// ============================================
+if ($estado === 'Activo') {
+
+    $sql_conf = "SELECT id_horario_clase FROM horarios_clases
+                 WHERE dia_semana = ? AND estado = 'Activo'
+                   AND hora_inicio < ? AND hora_fin > ?
+                   AND ((aula IS NOT NULL AND aula = ?) OR (entrenador_id IS NOT NULL AND entrenador_id = ?))"
+              . ($accion === 'actualizar' ? " AND id_horario_clase != ?" : "");
+    $stmt_conf = mysqli_prepare($conexion, $sql_conf);
+
+    if ($accion === 'actualizar') {
+        mysqli_stmt_bind_param($stmt_conf, "ssssii", $dia_semana, $hora_fin, $hora_inicio, $aula, $entrenador_id, $id);
+    } else {
+        mysqli_stmt_bind_param($stmt_conf, "ssssi", $dia_semana, $hora_fin, $hora_inicio, $aula, $entrenador_id);
+    }
+    mysqli_stmt_execute($stmt_conf);
+    $hay_conflicto = mysqli_num_rows(mysqli_stmt_get_result($stmt_conf)) > 0;
+    mysqli_stmt_close($stmt_conf);
+
+    if ($hay_conflicto) {
+        header("Location: $redirigir?error=horario_conflicto$sufijo_editar");
+        exit();
+    }
+}
+
+// ============================================
 // Guardar en base de datos
 // ============================================
 if ($accion === 'guardar') {
@@ -119,7 +148,7 @@ if ($accion === 'guardar') {
     $sql = "UPDATE horarios_clases
             SET clase_id = ?, entrenador_id = ?, dia_semana = ?, hora_inicio = ?,
                 hora_fin = ?, aula = ?, cupos_disponibles = ?, estado = ?
-            WHERE id = ?";
+            WHERE id_horario_clase = ?";
 
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param(
@@ -130,10 +159,16 @@ if ($accion === 'guardar') {
     $mensaje_exito = 'exito=actualizado';
 }
 
-if (mysqli_stmt_execute($stmt)) {
+$guardado = false;
+try {
+    $guardado = mysqli_stmt_execute($stmt);
+} catch (mysqli_sql_exception $e) {
+    $guardado = false; // p. ej. clase o entrenador inexistente (llave foránea)
+}
+
+if ($guardado) {
     header("Location: $redirigir?$mensaje_exito");
 } else {
-    // Error 1062 = Duplicate entry (UNIQUE constraint: mismo aula+dia+hora)
     header("Location: $redirigir?error=guardar$sufijo_editar");
 }
 

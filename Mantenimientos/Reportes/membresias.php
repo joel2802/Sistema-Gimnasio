@@ -17,18 +17,19 @@ if (!in_array($filtro_estado, $estados_validos)) $filtro_estado = 'Todos';
 // ── CONSTRUCCIÓN DE CONSULTA CON FILTROS ──
 $where_sql = "WHERE 1=1";
 if ($filtro_estado === 'Activa')  { $where_sql .= " AND s.estado = 'Activo' AND s.fecha_vencimiento >= CURDATE()"; }
-if ($filtro_estado === 'Vencida') { $where_sql .= " AND (s.estado = 'Inactivo' OR s.fecha_vencimiento < CURDATE())"; }
+if ($filtro_estado === 'Vencida') { $where_sql .= " AND (s.estado IN ('Inactivo','Vencido') OR s.fecha_vencimiento < CURDATE())"; }
 
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
-    $where_sql .= " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b' OR c.cedula LIKE '$b' OR p.nombre LIKE '$b')";
+    $where_sql .= " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b' OR pe.cedula LIKE '$b' OR p.nombre LIKE '$b')";
 }
 
 // 1. Contar total de registros filtrados
 $sql_count = "SELECT COUNT(*) AS total 
               FROM servicios s
-              INNER JOIN clientes c ON s.id_cliente = c.id
-              INNER JOIN planes   p ON s.id_plan = p.id
+              INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+              INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+              INNER JOIN planes   p ON s.id_plan = p.id_plan
               $where_sql";
 $res_count = mysqli_query($conexion, $sql_count);
 $row_count = mysqli_fetch_assoc($res_count);
@@ -42,15 +43,18 @@ if ($pagina > $total_paginas) $pagina = $total_paginas;
 $offset = ($pagina - 1) * $por_pagina;
 
 // 2. Consulta de registros para la página actual
-$sql = "SELECT s.id, s.fecha_inicio, s.fecha_vencimiento, s.estado AS estado_servicio,
-               c.nombre, c.apellido, c.celular, c.cedula,
+$sql = "SELECT s.id_servicio, s.fecha_inicio, s.fecha_vencimiento, s.estado AS estado_servicio,
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               c.celular, pe.cedula,
                p.nombre AS plan, p.precio,
                DATEDIFF(s.fecha_vencimiento, CURDATE()) AS dias_restantes
         FROM servicios s
-        INNER JOIN clientes c ON s.id_cliente = c.id
-        INNER JOIN planes   p ON s.id_plan = p.id
+        INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+        INNER JOIN planes   p ON s.id_plan = p.id_plan
         $where_sql
-        ORDER BY dias_restantes ASC, c.apellido ASC
+        ORDER BY dias_restantes ASC, pe.apellido_p ASC
         LIMIT $offset, $por_pagina";
 
 $res  = mysqli_query($conexion, $sql);
@@ -63,8 +67,9 @@ $sql_kpi = "SELECT
                 SUM(CASE WHEN s.estado != 'Activo' OR s.fecha_vencimiento < CURDATE() THEN 1 ELSE 0 END) as total_vencidas,
                 SUM(CASE WHEN s.estado = 'Activo' AND s.fecha_vencimiento >= CURDATE() AND DATEDIFF(s.fecha_vencimiento, CURDATE()) <= 7 THEN 1 ELSE 0 END) as total_proximas
             FROM servicios s
-            INNER JOIN clientes c ON s.id_cliente = c.id
-            INNER JOIN planes   p ON s.id_plan = p.id
+            INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+            INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+            INNER JOIN planes   p ON s.id_plan = p.id_plan
             $where_sql";
 $res_kpi = mysqli_query($conexion, $sql_kpi);
 $dat_kpi = mysqli_fetch_assoc($res_kpi);
@@ -259,7 +264,7 @@ $kpi_proximas = (int)($dat_kpi['total_proximas'] ?? 0);
         }
 
         .rep-tabla-ref thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .rep-tabla-ref th {

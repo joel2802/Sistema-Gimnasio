@@ -16,16 +16,18 @@ if ($filtro === 'Vencida')   $where_base .= " AND COALESCE(NULLIF(cxc.estado,'')
 
 if ($busqueda !== '') {
     $b_esc = mysqli_real_escape_string($conexion, $busqueda);
-    $where_base .= " AND (c.nombre LIKE '%$b_esc%' OR c.apellido LIKE '%$b_esc%' OR c.celular LIKE '%$b_esc%' OR p.nombre LIKE '%$b_esc%')";
+    $where_base .= " AND (pe.nombre LIKE '%$b_esc%' OR pe.nombre_dos LIKE '%$b_esc%' OR pe.apellido_p LIKE '%$b_esc%' OR pe.apellido_m LIKE '%$b_esc%' OR c.celular LIKE '%$b_esc%' OR p.nombre LIKE '%$b_esc%')";
 }
 
 // Petición AJAX
 if (isset($_GET['ajax']) && $_GET['ajax'] == 1) {
-    $sql_count = "SELECT COUNT(*) AS total FROM cuentas_por_cobrar cxc INNER JOIN clientes c ON cxc.id_cliente = c.id INNER JOIN planes p ON cxc.id_plan = p.id $where_base";
+    $sql_count = "SELECT COUNT(*) AS total FROM cuentas_por_cobrar cxc INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente INNER JOIN persona pe ON c.id_persona = pe.id_persona INNER JOIN planes p ON cxc.id_plan = p.id_plan $where_base";
     $total_res = mysqli_fetch_assoc(mysqli_query($conexion, $sql_count))['total'];
     $total_paginas = ceil($total_res / $por_pagina) ?: 1;
 
-    $sql = "SELECT c.nombre, c.apellido, c.celular,
+    $sql = "SELECT CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+                   CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+                   c.celular,
                    p.nombre AS plan,
                    cxc.periodo_inicio, cxc.periodo_fin,
                    cxc.monto_total, cxc.monto_pagado, cxc.saldo_pendiente,
@@ -33,8 +35,9 @@ if (isset($_GET['ajax']) && $_GET['ajax'] == 1) {
                    COALESCE(NULLIF(cxc.fecha_limite,''), cxc.periodo_fin) AS vence,
                    DATEDIFF(CURDATE(), COALESCE(NULLIF(cxc.fecha_limite,''), cxc.periodo_fin)) AS dias_vencido
             FROM cuentas_por_cobrar cxc
-            INNER JOIN clientes c ON cxc.id_cliente = c.id
-            INNER JOIN planes   p ON cxc.id_plan    = p.id
+            INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+            INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+            INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
             $where_base
             ORDER BY dias_vencido DESC, cxc.saldo_pendiente DESC
             LIMIT $por_pagina OFFSET $offset";
@@ -44,8 +47,9 @@ if (isset($_GET['ajax']) && $_GET['ajax'] == 1) {
                        SUM(CASE WHEN COALESCE(NULLIF(cxc.estado,''),'Pendiente') = 'Vencida' THEN 1 ELSE 0 END) AS total_vencidas,
                        SUM(CASE WHEN COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial') THEN 1 ELSE 0 END) AS total_pendientes
                 FROM cuentas_por_cobrar cxc
-                INNER JOIN clientes c ON cxc.id_cliente = c.id
-                INNER JOIN planes   p ON cxc.id_plan    = p.id
+                INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+                INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+                INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
                 $where_base";
     $kpi_data = mysqli_fetch_assoc(mysqli_query($conexion, $sql_kpi));
 
@@ -104,11 +108,13 @@ if (isset($_GET['ajax']) && $_GET['ajax'] == 1) {
 }
 
 // Carga inicial
-$sql_count = "SELECT COUNT(*) AS total FROM cuentas_por_cobrar cxc INNER JOIN clientes c ON cxc.id_cliente = c.id INNER JOIN planes p ON cxc.id_plan = p.id $where_base";
+$sql_count = "SELECT COUNT(*) AS total FROM cuentas_por_cobrar cxc INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente INNER JOIN persona pe ON c.id_persona = pe.id_persona INNER JOIN planes p ON cxc.id_plan = p.id_plan $where_base";
 $total_res = mysqli_fetch_assoc(mysqli_query($conexion, $sql_count))['total'];
 $total_paginas = ceil($total_res / $por_pagina) ?: 1;
 
-$sql = "SELECT c.nombre, c.apellido, c.celular,
+$sql = "SELECT CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+                   CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+                   c.celular,
                p.nombre AS plan,
                cxc.periodo_inicio, cxc.periodo_fin,
                cxc.monto_total, cxc.monto_pagado, cxc.saldo_pendiente,
@@ -116,8 +122,9 @@ $sql = "SELECT c.nombre, c.apellido, c.celular,
                COALESCE(NULLIF(cxc.fecha_limite,''), cxc.periodo_fin) AS vence,
                DATEDIFF(CURDATE(), COALESCE(NULLIF(cxc.fecha_limite,''), cxc.periodo_fin)) AS dias_vencido
         FROM cuentas_por_cobrar cxc
-        INNER JOIN clientes c ON cxc.id_cliente = c.id
-        INNER JOIN planes   p ON cxc.id_plan    = p.id
+        INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+        INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
         $where_base
         ORDER BY dias_vencido DESC, cxc.saldo_pendiente DESC
         LIMIT $por_pagina OFFSET $offset";
@@ -127,8 +134,9 @@ $sql_kpi = "SELECT SUM(cxc.saldo_pendiente) AS total_saldo,
                    SUM(CASE WHEN COALESCE(NULLIF(cxc.estado,''),'Pendiente') = 'Vencida' THEN 1 ELSE 0 END) AS total_vencidas,
                    SUM(CASE WHEN COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial') THEN 1 ELSE 0 END) AS total_pendientes
             FROM cuentas_por_cobrar cxc
-            INNER JOIN clientes c ON cxc.id_cliente = c.id
-            INNER JOIN planes   p ON cxc.id_plan    = p.id
+            INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+            INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+            INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
             $where_base";
 $kpi_data = mysqli_fetch_assoc(mysqli_query($conexion, $sql_kpi));
 $mostrados = count($rows);
@@ -242,15 +250,15 @@ $mostrados = count($rows);
     <div style="background: #fff; border-radius: 8px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
         <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
             <thead>
-                <tr style="background-color: #00bcd4 !important;">
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Cliente</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Teléfono</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Plan</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Periodo</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Saldo</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Vence</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: center; font-size: 12px; text-transform: uppercase; font-weight: 600;">Días vencido</th>
-                    <th style="background-color: #00bcd4 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Estado</th>
+                <tr style="background-color: #e63946 !important;">
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Cliente</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Teléfono</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Plan</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Periodo</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Saldo</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Vence</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: center; font-size: 12px; text-transform: uppercase; font-weight: 600;">Días vencido</th>
+                    <th style="background-color: #e63946 !important; color: #ffffff !important; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; font-weight: 600;">Estado</th>
                 </tr>
             </thead>
             <tbody id="tablaCuerpo">

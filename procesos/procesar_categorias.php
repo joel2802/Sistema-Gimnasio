@@ -31,7 +31,7 @@ if ($accion === 'cambiar_estado') {
         exit();
     }
 
-    $sql = "UPDATE categorias SET estado = ? WHERE id = ?";
+    $sql = "UPDATE categorias SET estado = ? WHERE id_categoria = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
 
@@ -74,6 +74,23 @@ if (!in_array($estado, ['Activo', 'Inactivo'], true)) {
 
 $descripcion_sql = $descripcion !== '' ? $descripcion : null;
 
+// La tabla no tiene UNIQUE en nombre, así que se valida aquí (sin distinguir mayúsculas)
+$sql_dup = "SELECT id_categoria FROM categorias WHERE nombre = ?" . ($accion === 'actualizar' ? " AND id_categoria != ?" : "");
+$stmt_dup = mysqli_prepare($conexion, $sql_dup);
+if ($accion === 'actualizar') {
+    mysqli_stmt_bind_param($stmt_dup, "si", $nombre, $id);
+} else {
+    mysqli_stmt_bind_param($stmt_dup, "s", $nombre);
+}
+mysqli_stmt_execute($stmt_dup);
+$hay_duplicado = mysqli_num_rows(mysqli_stmt_get_result($stmt_dup)) > 0;
+mysqli_stmt_close($stmt_dup);
+
+if ($hay_duplicado) {
+    header("Location: $redirigir?error=nombre_duplicado$sufijo_editar");
+    exit();
+}
+
 if ($accion === 'guardar') {
 
     $sql = "INSERT INTO categorias (nombre, descripcion, estado) VALUES (?, ?, ?)";
@@ -84,17 +101,23 @@ if ($accion === 'guardar') {
 
 } else {
 
-    $sql = "UPDATE categorias SET nombre = ?, descripcion = ?, estado = ? WHERE id = ?";
+    $sql = "UPDATE categorias SET nombre = ?, descripcion = ?, estado = ? WHERE id_categoria = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "sssi", $nombre, $descripcion_sql, $estado, $id);
 
     $mensaje_exito = 'exito=actualizado';
 }
 
-if (mysqli_stmt_execute($stmt)) {
+$guardado = false;
+try {
+    $guardado = mysqli_stmt_execute($stmt);
+} catch (mysqli_sql_exception $e) {
+    $guardado = false;
+}
+
+if ($guardado) {
     header("Location: $redirigir?$mensaje_exito");
 } else {
-    // Ejemplo típico: nombre duplicado (columna UNIQUE)
     header("Location: $redirigir?error=guardar$sufijo_editar");
 }
 

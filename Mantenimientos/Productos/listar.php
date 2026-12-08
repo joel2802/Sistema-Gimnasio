@@ -31,7 +31,10 @@ if ($pagina_actual > $total_paginas) {
 
 $offset = ($pagina_actual - 1) * $productos_por_pagina;
 
-$sql = "SELECT * FROM productos ORDER BY id DESC LIMIT ? OFFSET ?";
+$sql = "SELECT p.*, p.id_producto AS id, c.nombre AS categoria
+        FROM productos p
+        INNER JOIN categorias c ON c.id_categoria = p.id_categoria
+        ORDER BY p.id_producto DESC LIMIT ? OFFSET ?";
 $stmt = mysqli_prepare($conexion, $sql);
 mysqli_stmt_bind_param($stmt, "ii", $productos_por_pagina, $offset);
 mysqli_stmt_execute($stmt);
@@ -59,7 +62,10 @@ $producto_editar = null;
 if (isset($_GET['editar'])) {
     $id_editar = (int) $_GET['editar'];
 
-    $sql_editar = "SELECT * FROM productos WHERE id = ?";
+    $sql_editar = "SELECT p.*, p.id_producto AS id, c.nombre AS categoria
+                   FROM productos p
+                   INNER JOIN categorias c ON c.id_categoria = p.id_categoria
+                   WHERE p.id_producto = ?";
     $stmt_editar = mysqli_prepare($conexion, $sql_editar);
     mysqli_stmt_bind_param($stmt_editar, "i", $id_editar);
     mysqli_stmt_execute($stmt_editar);
@@ -72,7 +78,10 @@ $producto_ver = null;
 if (isset($_GET['ver'])) {
     $id_ver = (int) $_GET['ver'];
 
-    $sql_ver = "SELECT * FROM productos WHERE id = ?";
+    $sql_ver = "SELECT p.*, p.id_producto AS id, c.nombre AS categoria
+                FROM productos p
+                INNER JOIN categorias c ON c.id_categoria = p.id_categoria
+                WHERE p.id_producto = ?";
     $stmt_ver = mysqli_prepare($conexion, $sql_ver);
     mysqli_stmt_bind_param($stmt_ver, "i", $id_ver);
     mysqli_stmt_execute($stmt_ver);
@@ -84,18 +93,18 @@ if (isset($_GET['ver'])) {
 // Traer las categorías Activas para el combobox
 // (si estamos editando un producto cuya categoría luego se desactivó,
 // la incluimos igual para no romper la edición — mismo criterio que usamos en Servicios)
-$categoria_actual_producto = ($producto_editar) ? $producto_editar['categoria'] : null;
+$categoria_actual_producto = ($producto_editar) ? (int) $producto_editar['id_categoria'] : null;
 
 if ($categoria_actual_producto) {
-    $sql_categorias = "SELECT nombre, estado FROM categorias
-                        WHERE estado = 'Activo' OR nombre = ?
+    $sql_categorias = "SELECT id_categoria, nombre, estado FROM categorias
+                        WHERE estado = 'Activo' OR id_categoria = ?
                         ORDER BY nombre ASC";
     $stmt_cat = mysqli_prepare($conexion, $sql_categorias);
-    mysqli_stmt_bind_param($stmt_cat, "s", $categoria_actual_producto);
+    mysqli_stmt_bind_param($stmt_cat, "i", $categoria_actual_producto);
     mysqli_stmt_execute($stmt_cat);
     $res_categorias = mysqli_stmt_get_result($stmt_cat);
 } else {
-    $res_categorias = mysqli_query($conexion, "SELECT nombre, estado FROM categorias WHERE estado = 'Activo' ORDER BY nombre ASC");
+    $res_categorias = mysqli_query($conexion, "SELECT id_categoria, nombre, estado FROM categorias WHERE estado = 'Activo' ORDER BY nombre ASC");
 }
 
 $categorias = [];
@@ -132,7 +141,7 @@ while ($fila_cat = mysqli_fetch_assoc($res_categorias)) {
     </style></head>
 <body>
 
-    <div class="layout">
+   <div class="layout">
 
         <!-- SIDEBAR -->
         <aside class="sidebar">
@@ -141,73 +150,79 @@ while ($fila_cat = mysqli_fetch_assoc($res_categorias)) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-                <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-                <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item abierto">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                        <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                        <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                        <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                        <li><a href="../Productos/listar.php" class="activo">📦 Productos</a></li>
-                        <li><a href="../Categorias/listar.php">🏷️Categorías</a></li>
-                        <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                        <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                        <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php" class="activo"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ REPORTES -->
+                <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+            <!-- Iconos (librería local, funciona sin internet) -->
+              <script src="../../recursos/scripts/lucide.min.js"></script>
+                <script>lucide.createIcons();</script>
 
         <!-- CONTENIDO -->
         <main class="contenido">
@@ -251,6 +266,9 @@ while ($fila_cat = mysqli_fetch_assoc($res_categorias)) {
                             break;
                         case 'codigo_invalido':
                             $toast_mensaje = 'El código del producto es obligatorio';
+                            break;
+                        case 'categoria_invalida':
+                            $toast_mensaje = 'La categoría seleccionada no existe o está inactiva';
                             break;
                         case 'codigo_duplicado':
                             $toast_mensaje = 'Ya existe un producto con ese código';
@@ -441,11 +459,11 @@ while ($fila_cat = mysqli_fetch_assoc($res_categorias)) {
                             </div>
                             <div class="campo">
                                 <label>Categoría</label>
-                                <select name="categoria" id="campoCategoria" required>
+                                <select name="id_categoria" id="campoCategoria" required>
                                     <option value="">Seleccione...</option>
                                     <?php foreach ($categorias as $cat): ?>
-                                        <option value="<?php echo htmlspecialchars($cat['nombre']); ?>"
-                                            <?php echo ($producto_editar && $producto_editar['categoria'] === $cat['nombre']) ? 'selected' : ''; ?>>
+                                        <option value="<?php echo (int) $cat['id_categoria']; ?>"
+                                            <?php echo ($producto_editar && (int) $producto_editar['id_categoria'] === (int) $cat['id_categoria']) ? 'selected' : ''; ?>>
                                             <?php echo htmlspecialchars(formatoCapitalizado($cat['nombre'])); ?>
                                             <?php echo ($cat['estado'] === 'Inactivo') ? ' (Inactiva)' : ''; ?>
                                         </option>

@@ -7,7 +7,15 @@ if (!isset($_SESSION['usuario'])) {
 }
 
 require_once '../../config/conexion.php';
+require_once '../../config/rol.php';
 /** @var mysqli $conexion */
+
+// Mantenimiento de Usuarios: SOLO el Administrador. Un Recepcionista que
+// escriba la dirección a mano vuelve al panel.
+if (!es_admin($conexion)) {
+    header("Location: ../../Menu/menu.php?error=sin_permiso");
+    exit();
+}
 
 // ============================================
 // PAGINACIÓN
@@ -85,74 +93,79 @@ if (isset($_GET['ver'])) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-                <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-                <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item abierto">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                         <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                         <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                         <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                         <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                         <li><a href="../Usuarios/listar.php" class="activo">👤 Usuarios</a></li>
-                         <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                         <li><a href="../Categorias/listar.php">🏷️Categorías</a></li>
-                         <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                         <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                        <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
-                         
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php" class="activo"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
-
 
                 <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+<!-- Iconos (librería local, funciona sin internet) -->
+            <script src="../../recursos/scripts/lucide.min.js"></script>
+            <script>lucide.createIcons();</script>
 
         <!-- CONTENIDO -->
         <main class="contenido">
@@ -160,7 +173,7 @@ if (isset($_GET['ver'])) {
             <div class="topbar">
                 <h1>Mantenimiento de Usuarios</h1>
                 <div class="usuario-info">
-                    Usuario: <strong><?php echo htmlspecialchars($_SESSION['usuario']); ?></strong>
+                    <?php echo htmlspecialchars(etiqueta_usuario($conexion)); ?>: <strong><?php echo htmlspecialchars($_SESSION['usuario']); ?></strong>
                 </div>
             </div>
 
@@ -495,7 +508,6 @@ if (isset($_GET['ver'])) {
             const campoUsuario = document.getElementById('campoUsuario');
             const campoPassword = document.getElementById('campoPassword');
             const formUsuario = document.getElementById('formUsuario');
-            const esEdicion = document.getElementById('inputAccion').value === 'actualizar';
 
             if (campoNombre) permitirSoloLetras(campoNombre);
             if (campoApellido) permitirSoloLetras(campoApellido);
@@ -504,6 +516,8 @@ if (isset($_GET['ver'])) {
             if (formUsuario) {
                 formUsuario.addEventListener('submit', function (e) {
                     const passVal = campoPassword.value;
+                    // Se lee en el momento del envío: el modal puede pasar de editar a nuevo sin recargar
+                    const esEdicion = document.getElementById('inputAccion').value === 'actualizar';
 
                     if (!esEdicion && passVal.trim() === '') {
                         e.preventDefault();

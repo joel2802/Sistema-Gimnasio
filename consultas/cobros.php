@@ -14,11 +14,11 @@ $fecha_ini     = $_GET['fecha_ini'] ?? '';
 $fecha_fin     = $_GET['fecha_fin'] ?? '';
 
 $campos_validos = [
-    'cliente' => "CONCAT(c.nombre,' ',c.apellido)",
+    'cliente' => "CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m)",
     'plan'    => 'p.nombre',
     'usuario' => 'co.usuario',
 ];
-$campo_sql = $campos_validos[$filtro_campo] ?? "CONCAT(c.nombre,' ',c.apellido)";
+$campo_sql = $campos_validos[$filtro_campo] ?? "CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m)";
 
 $res_metodos = mysqli_query($conexion,"SELECT DISTINCT metodo_pago FROM cobros WHERE metodo_pago IS NOT NULL ORDER BY metodo_pago");
 $metodos = ['Todos'];
@@ -38,20 +38,22 @@ $where=$where_parts?'WHERE '.implode(' AND ',$where_parts):'';
 
 $por_pagina=10; $pagina_actual=max(1,(int)($_GET['pagina']??1));
 $sql_count="SELECT COUNT(*) AS t FROM cobros co
-            INNER JOIN clientes c ON co.id_cliente=c.id
-            INNER JOIN planes p ON co.id_plan=p.id $where";
+            INNER JOIN clientes c ON co.id_cliente=c.id_cliente
+            INNER JOIN persona pe ON c.id_persona=pe.id_persona
+            INNER JOIN planes p ON co.id_plan=p.id_plan $where";
 if($params){$st=mysqli_prepare($conexion,$sql_count);mysqli_stmt_bind_param($st,$tipos,...$params);mysqli_stmt_execute($st);$total_registros=(int)mysqli_fetch_assoc(mysqli_stmt_get_result($st))['t'];}
 else{$total_registros=(int)mysqli_fetch_assoc(mysqli_query($conexion,$sql_count))['t'];}
 $total_paginas=max(1,(int)ceil($total_registros/$por_pagina));
 $pagina_actual=min($pagina_actual,$total_paginas);
 $offset=($pagina_actual-1)*$por_pagina;
 
-$sql="SELECT co.id, CONCAT(c.nombre,' ',c.apellido) AS cliente, p.nombre AS plan,
+$sql="SELECT co.id_cobro AS id, CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS cliente, p.nombre AS plan,
              co.monto, co.metodo_pago, co.fecha_cobro, co.usuario
       FROM cobros co
-      INNER JOIN clientes c ON co.id_cliente=c.id
-      INNER JOIN planes p ON co.id_plan=p.id
-      $where ORDER BY co.id DESC LIMIT ? OFFSET ?";
+      INNER JOIN clientes c ON co.id_cliente=c.id_cliente
+      INNER JOIN persona pe ON c.id_persona=pe.id_persona
+      INNER JOIN planes p ON co.id_plan=p.id_plan
+      $where ORDER BY co.id_cobro DESC LIMIT ? OFFSET ?";
 $p2=array_merge($params,[$por_pagina,$offset]); $t2=$tipos.'ii';
 $st2=mysqli_prepare($conexion,$sql);mysqli_stmt_bind_param($st2,$t2,...$p2);mysqli_stmt_execute($st2);
 $res=mysqli_stmt_get_result($st2); $cobros=[];
@@ -123,25 +125,25 @@ if (!empty($_GET['ajax'])) {
         .filtros-box label{font-size:.82rem;font-weight:600;color:#555;display:block;margin-bottom:4px;}
         .filtros-box select,.filtros-box input{border:1px solid #d0d7e2;border-radius:8px;padding:9px 12px;font-size:.9rem;background:#f8f9fc;outline:none;}
         .filtros-box select{min-width:160px;} .filtros-box input[type=text]{flex:1;min-width:320px;}
-        .btn-buscar{background:#17a2b8;color:#fff;border:none;border-radius:8px;padding:9px 18px;font-size:.9rem;font-weight:600;cursor:pointer;align-self:flex-end;flex-shrink:0;white-space:nowrap;width:auto;}
-        .btn-buscar:hover{background:#138496;}
+        .btn-buscar{background:#e63946;color:#fff;border:none;border-radius:8px;padding:9px 18px;font-size:.9rem;font-weight:600;cursor:pointer;align-self:flex-end;flex-shrink:0;white-space:nowrap;width:auto;}
+        .btn-buscar:hover{background:#c62a36;}
         .tabla-box{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.07);overflow:hidden;}
         .tabla-header{display:flex;align-items:center;gap:10px;padding:18px 24px;border-bottom:1px solid #eee;}
         .tabla-header h2{font-size:1.1rem;font-weight:700;color:#1a1a2e;margin:0;}
         .tabla-header .sub{font-size:.8rem;color:#999;margin-left:auto;}
         table{width:100%;border-collapse:collapse;}
-        thead{background:#17a2b8;}
+        thead{background:#e63946;}
         thead th{color:#fff;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:12px 14px;text-align:left;}
         tbody tr{border-bottom:1px solid #f0f2f5;transition:background .15s;}
-        tbody tr:hover{background:#f7fbfc;}
+        tbody tr:hover{background:#fff5f5;}
         tbody td{padding:11px 14px;font-size:.88rem;color:#333;}
         .metodo-pill{display:inline-block;padding:3px 10px;border-radius:20px;font-size:.75rem;font-weight:700;background:#e2f0fb;color:#0056b3;}
         .plan-pill{display:inline-block;padding:3px 10px;border-radius:20px;font-size:.75rem;font-weight:700;background:#cce5ff;color:#004085;}
         .paginacion{display:flex;align-items:center;justify-content:space-between;padding:14px 24px;border-top:1px solid #eee;font-size:.83rem;color:#666;}
         .paginacion-btns{display:flex;gap:4px;}
         .paginacion-btns a,.paginacion-btns span{display:inline-block;padding:5px 12px;border-radius:6px;border:1px solid #d0d7e2;text-decoration:none;color:#333;font-size:.82rem;}
-        .paginacion-btns span.activo{background:#17a2b8;color:#fff;border-color:#17a2b8;font-weight:700;}
-        .paginacion-btns a:hover{background:#f0f2f5;}
+        .paginacion-btns span.activo{background:#e63946;color:#fff;border-color:#e63946;font-weight:700;}
+        .paginacion-btns a:hover{background:#fdecea;border-color:#e63946;}
         .empty{text-align:center;padding:30px;color:#999;font-size:.9rem;}
     </style>
 </head>

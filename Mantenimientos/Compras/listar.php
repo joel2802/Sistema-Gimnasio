@@ -17,7 +17,7 @@ define('NEGOCIO_TELEFONO',  '000-000-0000');
 // ============================================
 // PROVEEDORES ACTIVOS (para el select del formulario)
 // ============================================
-$res_proveedores = mysqli_query($conexion, "SELECT id, nombre_empresa FROM proveedores WHERE estado = 'Activo' ORDER BY nombre_empresa ASC");
+$res_proveedores = mysqli_query($conexion, "SELECT id_proveedor, nombre_empresa FROM proveedores WHERE estado = 'Activo' ORDER BY nombre_empresa ASC");
 if (!$res_proveedores) {
     die('Error al cargar proveedores: ' . mysqli_error($conexion));
 }
@@ -29,7 +29,7 @@ while ($fila_p = mysqli_fetch_assoc($res_proveedores)) {
 // ============================================
 // PRODUCTOS ACTIVOS (para el catálogo de la compra)
 // ============================================
-$res_productos = mysqli_query($conexion, "SELECT id, nombre, precio, stock, foto FROM productos WHERE estado = 'Activo' ORDER BY nombre ASC");
+$res_productos = mysqli_query($conexion, "SELECT id_producto, nombre, precio, stock, foto FROM productos WHERE estado = 'Activo' ORDER BY nombre ASC");
 if (!$res_productos) {
     die('Error al cargar productos: ' . mysqli_error($conexion));
 }
@@ -66,8 +66,8 @@ $offset = ($pagina_actual - 1) * $compras_por_pagina;
 
 $sql = "SELECT c.*, p.nombre_empresa AS nombre_proveedor
         FROM compras c
-        INNER JOIN proveedores p ON c.id_proveedor = p.id
-        ORDER BY c.id DESC
+        INNER JOIN proveedores p ON c.id_proveedor = p.id_proveedor
+        ORDER BY c.id_compra DESC
         LIMIT ? OFFSET ?";
 $stmt = mysqli_prepare($conexion, $sql);
 $compras = [];
@@ -89,8 +89,8 @@ if (isset($_GET['ver'])) {
 
     $sql_ver = "SELECT c.*, p.nombre_empresa AS nombre_proveedor, p.telefono AS telefono_proveedor
                 FROM compras c
-                INNER JOIN proveedores p ON c.id_proveedor = p.id
-                WHERE c.id = ?";
+                INNER JOIN proveedores p ON c.id_proveedor = p.id_proveedor
+                WHERE c.id_compra = ?";
     $stmt_ver = mysqli_prepare($conexion, $sql_ver);
     mysqli_stmt_bind_param($stmt_ver, "i", $id_ver);
     mysqli_stmt_execute($stmt_ver);
@@ -278,71 +278,79 @@ if (isset($_GET['ver'])) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-                <li><a href="../Compras/listar.php" class="activo">🛍️ Compras</a></li>
-                 <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php" class="activo"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                        <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                        <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                        <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                        <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                        <li><a href="../Categorias/listar.php">🏷️ Categorías</a></li>
-                        <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                        <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                        <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
 
                 <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+<!-- Iconos (librería local, funciona sin internet) -->
+    <script src="../../recursos/scripts/lucide.min.js"></script>
+    <script>lucide.createIcons();</script>
 
         <!-- CONTENIDO -->
         <main class="contenido">
@@ -421,7 +429,7 @@ if (isset($_GET['ver'])) {
                             </td>
                             <td>
                                 <!-- Ver detalle -->
-                                <a href="listar.php?ver=<?php echo $c['id']; ?>" class="btn-circulo btn-info" title="Ver detalle">
+                                <a href="listar.php?ver=<?php echo (int) $c['id_compra']; ?>" class="btn-circulo btn-info" title="Ver detalle">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/>
                                         <circle cx="12" cy="12" r="3"/>
@@ -440,7 +448,7 @@ if (isset($_GET['ver'])) {
                                 <!-- Anular (solo si está Aceptado) -->
                                 <?php if ($c['estado'] === 'Aceptado'): ?>
                                     <a href="#" class="btn-circulo btn-eliminar" title="Anular"
-                                       onclick="abrirModalAnular(<?php echo $c['id']; ?>, '<?php echo htmlspecialchars($c['nombre_proveedor'], ENT_QUOTES); ?>'); return false;">
+                                       onclick="abrirModalAnular(<?php echo (int) $c['id_compra']; ?>, '<?php echo htmlspecialchars($c['nombre_proveedor'], ENT_QUOTES); ?>'); return false;">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
                                             <path d="M18 6 6 18"/>
                                             <path d="M6 6l12 12"/>
@@ -505,7 +513,7 @@ if (isset($_GET['ver'])) {
                                 <select name="id_proveedor" id="campoProveedorCompra" required>
                                     <option value="">Seleccione...</option>
                                     <?php foreach ($lista_proveedores as $p): ?>
-                                        <option value="<?php echo $p['id']; ?>">
+                                        <option value="<?php echo (int) $p['id_proveedor']; ?>">
                                             <?php echo htmlspecialchars($p['nombre_empresa']); ?>
                                         </option>
                                     <?php endforeach; ?>
@@ -584,15 +592,15 @@ if (isset($_GET['ver'])) {
                                                         <input type="number" min="1" value="1"
                                                                class="cmp-input-campo cmp-input-cantidad"
                                                                placeholder="Cant."
-                                                               data-id="<?php echo $prod['id']; ?>">
+                                                               data-id="<?php echo (int) $prod['id_producto']; ?>">
                                                         <input type="number" min="0.01" step="0.01"
                                                                value="<?php echo number_format((float)$prod['precio'], 2, '.', ''); ?>"
                                                                class="cmp-input-campo cmp-input-costo"
                                                                placeholder="Costo unit."
-                                                               data-id="<?php echo $prod['id']; ?>">
+                                                               data-id="<?php echo (int) $prod['id_producto']; ?>">
                                                         <button type="button"
                                                                 class="cmp-btn-agregar"
-                                                                data-id="<?php echo $prod['id']; ?>"
+                                                                data-id="<?php echo (int) $prod['id_producto']; ?>"
                                                                 data-nombre="<?php echo htmlspecialchars($prod['nombre'], ENT_QUOTES); ?>"
                                                                 data-foto="<?php echo htmlspecialchars($prod['foto'] ?? '', ENT_QUOTES); ?>"
                                                                 onclick="agregarAlCarrito(this)">
@@ -1092,14 +1100,14 @@ if (isset($_GET['ver'])) {
 
     // ── Imprimir Factura de Compra ─────────────────────────────────────────────
     function imprimirFactura(compra) {
-        if (!compra || !compra.id) {
+        if (!compra || !compra.id_compra) {
             mostrarAlerta('No se puede imprimir: datos de la compra no disponibles.', 'error');
             return;
         }
 
         const ticket = document.getElementById('areaFactura');
 
-        document.getElementById('fNro').textContent         = compra.id;
+        document.getElementById('fNro').textContent         = compra.id_compra;
         document.getElementById('fFecha').textContent       = compra.fecha || '';
         document.getElementById('fProveedor').textContent   = compra.nombre_proveedor || '';
         document.getElementById('fComprobante').textContent = compra.comprobante || '';
@@ -1112,7 +1120,7 @@ if (isset($_GET['ver'])) {
         ticket.style.display = 'block';
 
         // Cargar detalle via fetch sin necesidad de abrir el modal
-        fetch('obtener_detalle.php?id=' + compra.id)
+        fetch('obtener_detalle.php?id=' + compra.id_compra)
             .then(function(r) { return r.json(); })
             .then(function(detalle) {
                 tbodyFact.innerHTML = '';
@@ -1129,7 +1137,7 @@ if (isset($_GET['ver'])) {
                 } else {
                     tbodyFact.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#888;">Sin productos</td></tr>';
                 }
-                generarPDFFactura(ticket, compra.id);
+                generarPDFFactura(ticket, compra.id_compra);
             })
             .catch(function() {
                 // Si falla el fetch, intentar con lo que hay en el DOM
@@ -1149,7 +1157,7 @@ if (isset($_GET['ver'])) {
                         }
                     });
                 }
-                generarPDFFactura(ticket, compra.id);
+                generarPDFFactura(ticket, compra.id_compra);
             });
     }
 

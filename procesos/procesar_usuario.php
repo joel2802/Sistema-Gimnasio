@@ -7,7 +7,15 @@ if (!isset($_SESSION['usuario'])) {
 }
 
 require_once '../config/conexion.php';
+require_once '../config/rol.php';
 /** @var mysqli $conexion */
+
+// Crear, editar, activar o desactivar usuarios: SOLO el Administrador
+// (se valida aquí también, no solo ocultando el menú).
+if (!es_admin($conexion)) {
+    header("Location: ../Menu/menu.php?error=sin_permiso");
+    exit();
+}
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: ../Mantenimientos/Usuarios/listar.php");
@@ -40,7 +48,14 @@ if ($accion === 'cambiar_estado') {
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "ii", $nuevo_estado, $id);
 
-    if (mysqli_stmt_execute($stmt)) {
+    $ok = false;
+    try {
+        $ok = mysqli_stmt_execute($stmt);
+    } catch (mysqli_sql_exception $e) {
+        $ok = false;
+    }
+
+    if ($ok) {
         $mensaje = ($nuevo_estado === 0) ? 'desactivado' : 'reactivado';
         header("Location: ../Mantenimientos/Usuarios/listar.php?exito=" . $mensaje);
     } else {
@@ -69,6 +84,7 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
     $estado    = $_POST['estado'] ?? 'Activo';
 
     $redir_extra = $es_actualizar ? ('&editar=' . $id) : '';
+    $correo_bd   = ($correo !== '') ? $correo : null;
 
     // Validación básica: nada vacío excepto correo y password (password condicional más abajo)
     if (empty($nombre) || empty($apellido) || empty($usuario) || empty($rol) || empty($estado)) {
@@ -156,7 +172,7 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
             mysqli_stmt_bind_param(
                 $stmt,
                 "sssssssi",
-                $nombre, $apellido, $correo, $usuario, $password_hasheada, $rol, $estado_int, $id
+                $nombre, $apellido, $correo_bd, $usuario, $password_hasheada, $rol, $estado_int, $id
             );
 
         } else {
@@ -174,7 +190,7 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
             mysqli_stmt_bind_param(
                 $stmt,
                 "sssssii",
-                $nombre, $apellido, $correo, $usuario, $rol, $estado_int, $id
+                $nombre, $apellido, $correo_bd, $usuario, $rol, $estado_int, $id
             );
         }
 
@@ -192,11 +208,18 @@ if ($accion === 'guardar' || $accion === 'actualizar') {
         mysqli_stmt_bind_param(
             $stmt,
             "ssssssi",
-            $nombre, $apellido, $correo, $usuario, $password_hasheada, $rol, $estado_int
+            $nombre, $apellido, $correo_bd, $usuario, $password_hasheada, $rol, $estado_int
         );
     }
 
-    if (mysqli_stmt_execute($stmt)) {
+    $ok = false;
+    try {
+        $ok = mysqli_stmt_execute($stmt);
+    } catch (mysqli_sql_exception $e) {
+        $ok = false; // p. ej. usuario duplicado (UNIQUE)
+    }
+
+    if ($ok) {
         $exito = $es_actualizar ? 'actualizado' : 'guardado';
         header("Location: ../Mantenimientos/Usuarios/listar.php?exito=" . $exito);
     } else {

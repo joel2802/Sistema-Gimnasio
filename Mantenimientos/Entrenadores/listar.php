@@ -9,6 +9,9 @@ if (!isset($_SESSION['usuario'])) {
 require_once '../../config/conexion.php';
 /** @var mysqli $conexion */
 
+// Necesario para que la ñ de "Mañana" y los acentos se lean y se guarden bien
+mysqli_set_charset($conexion, 'utf8mb4');
+
 // ============================================
 // PAGINACIÓN
 // ============================================
@@ -31,7 +34,40 @@ if ($pagina_actual > $total_paginas) {
 
 $offset = ($pagina_actual - 1) * $entrenadores_por_pagina;
 
-$sql = "SELECT * FROM entrenadores ORDER BY id DESC LIMIT ? OFFSET ?";
+/**
+ * Teléfonos adicionales activos de un entrenador (tabla telefono, ligada a persona).
+ * El celular principal sigue viviendo en entrenadores.celular.
+ * @param mysqli $conexion
+ * @param int $id_entrenador
+ * @return array<int, array{numero: string, tipo: string}>
+ */
+function obtener_telefonos($conexion, $id_entrenador): array {
+    $lista = [];
+    $sql = "SELECT t.numero, t.tipo
+            FROM telefono t
+            JOIN entrenadores e ON e.id_persona = t.id_persona
+            WHERE e.id_entrenador = ? AND t.estado = 'Activo'
+            ORDER BY t.id_telefono";
+    $stmt = mysqli_prepare($conexion, $sql);
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, "i", $id_entrenador);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        while ($f = mysqli_fetch_assoc($res)) {
+            $lista[] = ['numero' => $f['numero'], 'tipo' => $f['tipo']];
+        }
+        mysqli_stmt_close($stmt);
+    }
+    return $lista;
+}
+
+$sql = "SELECT e.id_entrenador AS id, p.cedula, p.nombre,
+               CONCAT_WS(' ', p.apellido_p, p.apellido_m) AS apellido,
+               p.sexo, e.celular, p.email AS correo, p.fecha_nacimiento AS nacimiento,
+               e.especialidad, e.fecha_contratacion, e.horario, CONCAT(UPPER(LEFT(e.estado, 1)), LOWER(SUBSTRING(e.estado, 2))) AS estado, e.foto, e.fecha_registro
+        FROM entrenadores e
+        JOIN persona p ON p.id_persona = e.id_persona
+        ORDER BY e.id_entrenador DESC LIMIT ? OFFSET ?";
 $stmt = mysqli_prepare($conexion, $sql);
 mysqli_stmt_bind_param($stmt, "ii", $entrenadores_por_pagina, $offset);
 mysqli_stmt_execute($stmt);
@@ -44,28 +80,44 @@ while ($fila = mysqli_fetch_assoc($resultado)) {
 
 // ¿Estamos editando un entrenador? (viene ?editar=ID en la URL)
 $entrenador_editar = null;
+$telefonos_editar = [];
 if (isset($_GET['editar'])) {
     $id_editar = (int) $_GET['editar'];
 
-    $sql_editar = "SELECT * FROM entrenadores WHERE id = ?";
+    $sql_editar = "SELECT e.id_entrenador AS id, p.cedula, p.nombre,
+               p.apellido_p AS apellido,
+               p.sexo, e.celular, p.email AS correo, p.fecha_nacimiento AS nacimiento,
+               e.especialidad, e.fecha_contratacion, e.horario, CONCAT(UPPER(LEFT(e.estado, 1)), LOWER(SUBSTRING(e.estado, 2))) AS estado, e.foto, e.fecha_registro
+        FROM entrenadores e
+        JOIN persona p ON p.id_persona = e.id_persona
+        WHERE e.id_entrenador = ?";
     $stmt_editar = mysqli_prepare($conexion, $sql_editar);
     mysqli_stmt_bind_param($stmt_editar, "i", $id_editar);
     mysqli_stmt_execute($stmt_editar);
     $res_editar = mysqli_stmt_get_result($stmt_editar);
     $entrenador_editar = mysqli_fetch_assoc($res_editar);
+    $telefonos_editar = $entrenador_editar ? obtener_telefonos($conexion, $id_editar) : [];
 }
 
 // ¿Estamos viendo el detalle de un entrenador? (viene ?ver=ID en la URL) - SOLO LECTURA
 $entrenador_ver = null;
+$telefonos_ver = [];
 if (isset($_GET['ver'])) {
     $id_ver = (int) $_GET['ver'];
 
-    $sql_ver = "SELECT * FROM entrenadores WHERE id = ?";
+    $sql_ver = "SELECT e.id_entrenador AS id, p.cedula, p.nombre,
+               CONCAT_WS(' ', p.apellido_p, p.apellido_m) AS apellido,
+               p.sexo, e.celular, p.email AS correo, p.fecha_nacimiento AS nacimiento,
+               e.especialidad, e.fecha_contratacion, e.horario, CONCAT(UPPER(LEFT(e.estado, 1)), LOWER(SUBSTRING(e.estado, 2))) AS estado, e.foto, e.fecha_registro
+        FROM entrenadores e
+        JOIN persona p ON p.id_persona = e.id_persona
+        WHERE e.id_entrenador = ?";
     $stmt_ver = mysqli_prepare($conexion, $sql_ver);
     mysqli_stmt_bind_param($stmt_ver, "i", $id_ver);
     mysqli_stmt_execute($stmt_ver);
     $res_ver = mysqli_stmt_get_result($stmt_ver);
     $entrenador_ver = mysqli_fetch_assoc($res_ver);
+    $telefonos_ver = $entrenador_ver ? obtener_telefonos($conexion, $id_ver) : [];
 }
 ?>
 <!DOCTYPE html>
@@ -87,73 +139,79 @@ if (isset($_GET['ver'])) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-                 <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-                <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
-
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item abierto">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                        <li><a href="../Entrenadores/listar.php" class="activo">🏋️ Entrenadores</a></li>
-                        <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                        <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                        <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                        <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                        <li><a href="../Categorias/listar.php">🏷️Categorías</a></li>
-                        <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                        <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                        <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php" class="activo"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
 
                 <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+         <!-- Iconos (librería local, funciona sin internet) -->
+        <script src="../../recursos/scripts/lucide.min.js"></script>
+        <script>lucide.createIcons();</script>
 
         <!-- CONTENIDO -->
         <main class="contenido">
@@ -205,6 +263,9 @@ if (isset($_GET['ver'])) {
                         case 'cedula_invalida':
                             $toast_mensaje = 'La cédula solo debe contener números y guiones';
                             break;
+                        case 'telefono_invalido':
+                            $toast_mensaje = 'Los teléfonos adicionales deben tener entre 7 y 15 caracteres, solo números y guiones';
+                            break;
                         case 'celular_invalido':
                             $toast_mensaje = 'El celular solo debe contener números y guiones';
                             break;
@@ -216,6 +277,12 @@ if (isset($_GET['ver'])) {
                             break;
                         case 'correo_invalido':
                             $toast_mensaje = 'El correo no tiene un formato válido';
+                            break;
+                        case 'celular_duplicado':
+                            $toast_mensaje = 'Ese celular ya pertenece a otro entrenador';
+                            break;
+                        case 'telefono_duplicado':
+                            $toast_mensaje = 'Uno de los teléfonos adicionales ya pertenece a otro entrenador';
                             break;
                         default:
                             $toast_mensaje = 'Ocurrió un error al procesar la solicitud';
@@ -453,6 +520,31 @@ if (isset($_GET['ver'])) {
                             <div class="campo campo-relleno" aria-hidden="true"></div>
                         </div>
 
+                        <div class="campo" id="contenedorTelefonos" style="margin-bottom:18px;">
+                            <label>Teléfonos adicionales (opcional)</label>
+                            <div id="listaTelefonos">
+                                <?php foreach ($telefonos_editar as $tel): ?>
+                                    <div class="fila-triple fila-telefono" style="margin-bottom:14px;">
+                                        <div class="campo">
+                                            <input type="text" name="telefonos[]" placeholder="809-000-0000"
+                                                   inputmode="numeric" maxlength="12" value="<?php echo htmlspecialchars($tel['numero']); ?>">
+                                        </div>
+                                        <div class="campo">
+                                            <select name="tipos_telefono[]">
+                                                <?php foreach (['Celular', 'Casa', 'Trabajo', 'Otro'] as $opcion_tipo): ?>
+                                                    <option value="<?php echo $opcion_tipo; ?>" <?php echo ($tel['tipo'] === $opcion_tipo) ? 'selected' : ''; ?>><?php echo $opcion_tipo; ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="campo">
+                                            <button type="button" class="btn-cancelar" style="width:auto;" onclick="this.closest('.fila-telefono').remove()">Quitar</button>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                            <button type="button" class="btn-cancelar" style="width:auto;margin-top:6px;" onclick="agregarTelefono('', 'Celular')">+ Agregar teléfono</button>
+                        </div>
+
                         <div class="modal-acciones">
                             <button type="button" class="btn-cancelar" onclick="cerrarModal()">Cancelar</button>
                             <button type="submit" class="btn-guardar">
@@ -538,6 +630,15 @@ if (isset($_GET['ver'])) {
                             </div>
                         </div>
 
+                        <?php if ($telefonos_ver): ?>
+                        <div class="fila-triple">
+                            <div class="detalle-fila">
+                                <span class="detalle-etiqueta">Otros teléfonos</span>
+                                <span class="detalle-valor"><?php echo htmlspecialchars(implode(', ', array_map(function ($t) { return $t['numero'] . ' (' . $t['tipo'] . ')'; }, $telefonos_ver))); ?></span>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+
                         <div class="fila-triple">
                             <div class="detalle-fila">
                                 <span class="detalle-etiqueta">Fecha de nacimiento</span>
@@ -581,6 +682,54 @@ if (isset($_GET['ver'])) {
             });
         }
 
+        // ===== Teléfonos adicionales: filas dinámicas (número + tipo) =====
+        function agregarTelefono(valor, tipo) {
+            const fila = document.createElement('div');
+            fila.className = 'fila-triple fila-telefono';
+            fila.style.marginBottom = '14px';
+
+            const celdaInput = document.createElement('div');
+            celdaInput.className = 'campo';
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.name = 'telefonos[]';
+            input.placeholder = '809-000-0000';
+            input.inputMode = 'numeric';
+            input.maxLength = 12;
+            input.value = valor || '';
+            permitirSoloNumeros(input);
+            celdaInput.appendChild(input);
+
+            const celdaTipo = document.createElement('div');
+            celdaTipo.className = 'campo';
+            const select = document.createElement('select');
+            select.name = 'tipos_telefono[]';
+            ['Celular', 'Casa', 'Trabajo', 'Otro'].forEach(function (t) {
+                const op = document.createElement('option');
+                op.value = t;
+                op.textContent = t;
+                if (t === (tipo || 'Celular')) op.selected = true;
+                select.appendChild(op);
+            });
+            celdaTipo.appendChild(select);
+
+            const celdaBoton = document.createElement('div');
+            celdaBoton.className = 'campo';
+            const quitar = document.createElement('button');
+            quitar.type = 'button';
+            quitar.className = 'btn-cancelar';
+            quitar.style.width = 'auto';
+            quitar.textContent = 'Quitar';
+            quitar.addEventListener('click', function () { fila.remove(); });
+            celdaBoton.appendChild(quitar);
+
+            fila.appendChild(celdaInput);
+            fila.appendChild(celdaTipo);
+            fila.appendChild(celdaBoton);
+            document.getElementById('listaTelefonos').appendChild(fila);
+            if (!valor) input.focus();
+        }
+
         // ===== Validación: solo letras (y espacios) en Nombre y Apellido =====
         function permitirSoloLetras(input) {
             const regex = /[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g;
@@ -607,6 +756,7 @@ if (isset($_GET['ver'])) {
 
             if (campoCedula) permitirSoloNumeros(campoCedula);
             if (campoCelular) permitirSoloNumeros(campoCelular);
+            document.querySelectorAll('#listaTelefonos input').forEach(permitirSoloNumeros);
             if (campoNombre) permitirSoloLetras(campoNombre);
             if (campoApellido) permitirSoloLetras(campoApellido);
 
@@ -652,6 +802,10 @@ if (isset($_GET['ver'])) {
                         campo.classList.remove('campo-error');
                     }
                 });
+
+            // Quitar teléfonos adicionales de una edición anterior
+            const listaTel = document.getElementById('listaTelefonos');
+            if (listaTel) listaTel.innerHTML = '';
 
             const selectSexo = document.getElementById('campoSexo');
             if (selectSexo) selectSexo.selectedIndex = 0;

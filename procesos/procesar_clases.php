@@ -31,7 +31,7 @@ if ($accion === 'cambiar_estado') {
         exit();
     }
 
-    $sql  = "UPDATE clases_actividades SET estado = ? WHERE id = ?";
+    $sql  = "UPDATE clases_actividades SET estado = ? WHERE id_clase_actividad = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
 
@@ -86,6 +86,12 @@ if ($capacidad <= 0) {
     exit();
 }
 
+// Estado valido
+if (!in_array($estado, ['Activo', 'Inactivo'], true)) {
+    header("Location: $redirigir?error=campos_vacios$sufijo_editar");
+    exit();
+}
+
 // Nivel valido
 $niveles_validos = ['Todos', 'Basico', 'Intermedio', 'Avanzado'];
 if (!in_array($nivel, $niveles_validos, true)) {
@@ -102,6 +108,9 @@ if ($accion === 'actualizar') {
 } else {
     $nombre_foto = null;
 }
+
+$nombre_foto_nueva      = null;
+$foto_anterior_a_borrar = null;
 
 if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
 
@@ -132,11 +141,8 @@ if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
         exit();
     }
 
-    // Borrar foto anterior
-    if ($accion === 'actualizar' && $nombre_foto
-        && file_exists('../recursos/imagenes/clases/' . $nombre_foto)) {
-        unlink('../recursos/imagenes/clases/' . $nombre_foto);
-    }
+    // La foto anterior se borra DESPUÉS de guardar con éxito (más abajo)
+    $foto_anterior_a_borrar = ($accion === 'actualizar') ? $nombre_foto : null;
 
     $nombre_foto = $nombre_foto_nueva;
 }
@@ -148,7 +154,7 @@ if ($accion === 'guardar') {
 
     $sql = "INSERT INTO clases_actividades
                 (nombre, descripcion, categoria, duracion_minutos, capacidad_maxima, nivel,
-                 entrenador_id, costo_extra, foto, estado)
+                 id_entrenador, costo_extra, foto, estado)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     $stmt = mysqli_prepare($conexion, $sql);
@@ -164,9 +170,9 @@ if ($accion === 'guardar') {
 
     $sql = "UPDATE clases_actividades
             SET nombre = ?, descripcion = ?, categoria = ?, duracion_minutos = ?,
-                capacidad_maxima = ?, nivel = ?, entrenador_id = ?, costo_extra = ?,
+                capacidad_maxima = ?, nivel = ?, id_entrenador = ?, costo_extra = ?,
                 foto = ?, estado = ?
-            WHERE id = ?";
+            WHERE id_clase_actividad = ?";
 
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param(
@@ -178,9 +184,24 @@ if ($accion === 'guardar') {
     $mensaje_exito = 'exito=actualizado';
 }
 
-if (mysqli_stmt_execute($stmt)) {
+$guardado = false;
+try {
+    $guardado = mysqli_stmt_execute($stmt);
+} catch (mysqli_sql_exception $e) {
+    $guardado = false; // p. ej. entrenador inexistente (llave foránea)
+}
+
+if ($guardado) {
+    // Ahora sí: borrar la foto anterior para no acumular archivos huérfanos
+    if ($foto_anterior_a_borrar && file_exists('../recursos/imagenes/clases/' . $foto_anterior_a_borrar)) {
+        unlink('../recursos/imagenes/clases/' . $foto_anterior_a_borrar);
+    }
     header("Location: $redirigir?$mensaje_exito");
 } else {
+    // No dejar la foto nueva si no se guardó
+    if ($nombre_foto_nueva && file_exists('../recursos/imagenes/clases/' . $nombre_foto_nueva)) {
+        unlink('../recursos/imagenes/clases/' . $nombre_foto_nueva);
+    }
     header("Location: $redirigir?error=guardar$sufijo_editar");
 }
 

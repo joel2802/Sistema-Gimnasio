@@ -19,7 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Eliminación LÓGICA: solo cambiamos el estado, nunca se borra el registro
-    $sql = "UPDATE clientes SET estado = 'Inactivo' WHERE id = ?";
+    $sql = "UPDATE clientes c
+            JOIN persona p ON p.id_persona = c.id_persona
+            SET c.estado = 'Inactivo', p.estado = 'Inactivo'
+            WHERE c.id_cliente = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "i", $id);
 

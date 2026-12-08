@@ -28,36 +28,56 @@ $bind_types  = '';
 $bind_vals   = [];
 
 if ($filtro_estado !== '') {
-    $where_parts[] = 'r.estado = ?';
+    $where_parts[] = 'v.estado = ?';
     $bind_types   .= 's';
     $bind_vals[]   = $filtro_estado;
 }
 if ($filtro_cliente !== '') {
     $like = "%{$filtro_cliente}%";
-    $where_parts[] = '(c.nombre LIKE ? OR c.apellido LIKE ? OR c.cedula LIKE ?)';
+    $where_parts[] = '(v.cliente_nombre LIKE ? OR v.cliente_apellido LIKE ? OR v.cliente_cedula LIKE ?)';
     $bind_types   .= 'sss';
     $bind_vals[]   = $like;
     $bind_vals[]   = $like;
     $bind_vals[]   = $like;
 }
 if ($filtro_fecha !== '') {
-    $where_parts[] = 'r.fecha_reserva = ?';
+    $where_parts[] = 'v.fecha_reserva = ?';
     $bind_types   .= 's';
     $bind_vals[]   = $filtro_fecha;
 }
 
 $where_sql = $where_parts ? 'WHERE ' . implode(' AND ', $where_parts) : '';
 
+// Consulta base (equivale a la vista v_reservas_detalle, pero sin depender de ella)
+$vista_sql = "SELECT
+        r.id_reserva_clase AS id, r.estado, r.fecha_reserva, r.observaciones, r.fecha_registro,
+        c.id_cliente AS cliente_id, pc.cedula AS cliente_cedula, pc.nombre AS cliente_nombre,
+        CONCAT_WS(' ', pc.apellido_p, pc.apellido_m) AS cliente_apellido,
+        c.celular AS cliente_celular, pc.email AS cliente_correo,
+        h.id_horario_clase AS horario_id, h.dia_semana, h.hora_inicio, h.hora_fin, h.aula,
+        h.cupos_disponibles,
+        ca.id_clase_actividad AS clase_id, ca.nombre AS clase_nombre,
+        ca.categoria AS clase_categoria, ca.nivel AS clase_nivel,
+        ca.duracion_minutos, ca.costo_extra,
+        e.id_entrenador AS entrenador_id, pe.nombre AS entrenador_nombre,
+        CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS entrenador_apellido
+    FROM reservas_clases r
+    JOIN clientes c            ON r.cliente_id  = c.id_cliente
+    JOIN persona pc            ON pc.id_persona = c.id_persona
+    JOIN horarios_clases h     ON r.horario_id  = h.id_horario_clase
+    JOIN clases_actividades ca ON h.clase_id    = ca.id_clase_actividad
+    LEFT JOIN entrenadores e   ON h.entrenador_id = e.id_entrenador
+    LEFT JOIN persona pe       ON pe.id_persona = e.id_persona";
+
 // Total con filtros
 $sql_total = "SELECT COUNT(*) AS total
-              FROM reservas_clases r
-              JOIN clientes          c  ON r.cliente_id  = c.id
-              JOIN horarios_clases   h  ON r.horario_id  = h.id
-              JOIN clases_actividades ca ON h.clase_id   = ca.id
-              LEFT JOIN entrenadores e  ON h.entrenador_id = e.id
+              FROM ($vista_sql) v
               $where_sql";
 
 $stmt_total = mysqli_prepare($conexion, $sql_total);
+if (!$stmt_total) {
+    die('Error SQL (total): ' . mysqli_error($conexion));
+}
 if ($bind_types) {
     mysqli_stmt_bind_param($stmt_total, $bind_types, ...$bind_vals);
 }
@@ -69,23 +89,22 @@ if ($pagina_actual > $total_paginas) $pagina_actual = $total_paginas;
 $offset = ($pagina_actual - 1) * $por_pagina;
 
 // Listado paginado
-$sql = "SELECT r.id, r.estado, r.fecha_reserva, r.observaciones, r.fecha_registro,
-               c.id   AS cliente_id, c.nombre AS cliente_nombre, c.apellido AS cliente_apellido,
-               c.cedula AS cliente_cedula, c.celular AS cliente_celular,
-               h.id   AS horario_id, h.dia_semana, h.hora_inicio, h.hora_fin, h.aula,
-               h.cupos_disponibles,
-               ca.nombre AS clase_nombre, ca.categoria, ca.nivel, ca.costo_extra,
-               e.nombre  AS entrenador_nombre, e.apellido AS entrenador_apellido
-        FROM reservas_clases r
-        JOIN clientes          c  ON r.cliente_id  = c.id
-        JOIN horarios_clases   h  ON r.horario_id  = h.id
-        JOIN clases_actividades ca ON h.clase_id   = ca.id
-        LEFT JOIN entrenadores e  ON h.entrenador_id = e.id
+$sql = "SELECT v.id, v.estado, v.fecha_reserva, v.observaciones, v.fecha_registro,
+               v.cliente_id, v.cliente_nombre, v.cliente_apellido,
+               v.cliente_cedula, v.cliente_celular,
+               v.horario_id, v.dia_semana, v.hora_inicio, v.hora_fin, v.aula,
+               v.cupos_disponibles,
+               v.clase_nombre, v.clase_categoria AS categoria, v.clase_nivel AS nivel, v.costo_extra,
+               v.entrenador_nombre, v.entrenador_apellido
+        FROM ($vista_sql) v
         $where_sql
-        ORDER BY r.id DESC
+        ORDER BY v.id DESC
         LIMIT ? OFFSET ?";
 
 $stmt = mysqli_prepare($conexion, $sql);
+if (!$stmt) {
+    die('Error SQL (listado): ' . mysqli_error($conexion));
+}
 $tipos_pag  = $bind_types . 'ii';
 $vals_pag   = array_merge($bind_vals, [$por_pagina, $offset]);
 mysqli_stmt_bind_param($stmt, $tipos_pag, ...$vals_pag);
@@ -100,17 +119,24 @@ while ($fila = mysqli_fetch_assoc($resultado)) {
 // Catálogos para los selects
 $clientes = [];
 $res_cli  = mysqli_query($conexion,
-    "SELECT id, cedula, nombre, apellido FROM clientes WHERE estado = 'Activo' ORDER BY nombre");
+    "SELECT c.id_cliente AS id, p.cedula, p.nombre,
+            CONCAT_WS(' ', p.apellido_p, p.apellido_m) AS apellido
+     FROM clientes c
+     INNER JOIN persona p ON c.id_persona = p.id_persona
+     WHERE c.estado = 'activo'
+     ORDER BY p.nombre");
 while ($row = mysqli_fetch_assoc($res_cli)) $clientes[] = $row;
 
 $horarios = [];
 $res_hor  = mysqli_query($conexion,
-    "SELECT h.id, h.dia_semana, h.hora_inicio, h.hora_fin, h.aula, h.cupos_disponibles,
+    "SELECT h.id_horario_clase AS id, h.dia_semana, h.hora_inicio, h.hora_fin, h.aula, h.cupos_disponibles,
             ca.nombre AS clase_nombre, ca.nivel,
-            e.nombre  AS entrenador_nombre, e.apellido AS entrenador_apellido
+            pe.nombre AS entrenador_nombre,
+            CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS entrenador_apellido
      FROM horarios_clases h
-     JOIN clases_actividades ca ON h.clase_id      = ca.id
-     LEFT JOIN entrenadores  e  ON h.entrenador_id = e.id
+     JOIN clases_actividades ca ON h.clase_id      = ca.id_clase_actividad
+     LEFT JOIN entrenadores  e  ON h.entrenador_id = e.id_entrenador
+     LEFT JOIN persona       pe ON e.id_persona    = pe.id_persona
      WHERE h.estado = 'Activo' AND ca.estado = 'Activo'
      ORDER BY h.dia_semana, h.hora_inicio");
 while ($row = mysqli_fetch_assoc($res_hor)) $horarios[] = $row;
@@ -119,7 +145,7 @@ while ($row = mysqli_fetch_assoc($res_hor)) $horarios[] = $row;
 $reserva_editar = null;
 if (isset($_GET['editar'])) {
     $id_ed  = (int) $_GET['editar'];
-    $st_ed  = mysqli_prepare($conexion, "SELECT * FROM reservas_clases WHERE id = ?");
+    $st_ed  = mysqli_prepare($conexion, "SELECT *, id_reserva_clase AS id FROM reservas_clases WHERE id_reserva_clase = ?");
     mysqli_stmt_bind_param($st_ed, 'i', $id_ed);
     mysqli_stmt_execute($st_ed);
     $reserva_editar = mysqli_fetch_assoc(mysqli_stmt_get_result($st_ed));
@@ -130,17 +156,11 @@ $reserva_ver = null;
 if (isset($_GET['ver'])) {
     $id_ver = (int) $_GET['ver'];
     $st_ver = mysqli_prepare($conexion,
-        "SELECT r.*, c.cedula, c.nombre AS cliente_nombre, c.apellido AS cliente_apellido,
-                c.celular, c.correo,
-                h.dia_semana, h.hora_inicio, h.hora_fin, h.aula, h.cupos_disponibles,
-                ca.nombre AS clase_nombre, ca.categoria, ca.nivel, ca.duracion_minutos, ca.costo_extra,
-                e.nombre  AS entrenador_nombre, e.apellido AS entrenador_apellido
-         FROM reservas_clases r
-         JOIN clientes          c  ON r.cliente_id  = c.id
-         JOIN horarios_clases   h  ON r.horario_id  = h.id
-         JOIN clases_actividades ca ON h.clase_id   = ca.id
-         LEFT JOIN entrenadores e  ON h.entrenador_id = e.id
-         WHERE r.id = ?");
+        "SELECT v.*, v.cliente_cedula AS cedula, v.cliente_celular AS celular,
+                v.cliente_correo AS correo,
+                v.clase_categoria AS categoria, v.clase_nivel AS nivel
+         FROM ($vista_sql) v
+         WHERE v.id = ?");
     mysqli_stmt_bind_param($st_ver, 'i', $id_ver);
     mysqli_stmt_execute($st_ver);
     $reserva_ver = mysqli_fetch_assoc(mysqli_stmt_get_result($st_ver));
@@ -152,7 +172,7 @@ function cupos_ocupados(mysqli $con, int $horario_id, string $fecha, int $exclui
         "SELECT COUNT(*) AS n FROM reservas_clases
          WHERE horario_id = ? AND fecha_reserva = ?
            AND estado IN ('Pendiente','Confirmada','Asistio')
-           AND id <> ?");
+           AND id_reserva_clase <> ?");
     mysqli_stmt_bind_param($st, 'isi', $horario_id, $fecha, $excluir_id);
     mysqli_stmt_execute($st);
     return (int) mysqli_fetch_assoc(mysqli_stmt_get_result($st))['n'];
@@ -332,80 +352,86 @@ function cupos_ocupados(mysqli $con, int $horario_id, string $fecha, int $exclui
 
 <div class="layout">
 
-    <!-- ======== SIDEBAR ======== -->
-    <aside class="sidebar">
-        <div class="logo">
-            <img src="../../recursos/imagenes/fondoP.jpeg" alt="Logo Gimnasio">
-            <span>MI GIMNASIO</span>
-        </div>
-        <ul class="menu">
-            <li><a href="../../Menu/menu.php">&#128202; Panel administrativo</a></li>
-            <li><a href="../Ventas/listar.php">&#128722; Ventas</a></li>
-            <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-            <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-            <li><a href="../Reservas/listar.php" class="activo">&#128197; Reservas de Clases</a></li>
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+            <div class="logo">
+                <img src="../../recursos/imagenes/fondoP.jpeg" alt="Logo Gimnasio">
+                <span>MI GIMNASIO</span>
+            </div>
+            <ul class="menu">
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php" class="activo"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                        <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                        <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                        <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                        <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                        <li><a href="../Categorias/listar.php">🏷️Categorías</a></li>
-                        <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                        <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                        <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
-                        
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
 
-                 <!-- ✅ REPORTES -->
+                <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-            <li><a href="../../login/login.php">&#128682; Cerrar sesion</a></li>
-        </ul>
-    </aside>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
+            </ul>
+        </aside>
+
+<!-- Iconos (librería local, funciona sin internet) -->
+    <script src="../../recursos/scripts/lucide.min.js"></script>
+    <script>lucide.createIcons();</script>
 
     <!-- ======== CONTENIDO ======== -->
     <main class="contenido">

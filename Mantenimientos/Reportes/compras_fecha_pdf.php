@@ -16,14 +16,14 @@ $desde = mysqli_real_escape_string($conexion, $fecha_desde);
 $hasta = mysqli_real_escape_string($conexion, $fecha_hasta);
 
 // ── CONSULTA PRINCIPAL ──
-$sql = "SELECT c.id, c.fecha, c.total, c.estado,
+$sql = "SELECT c.id_compra AS id, c.fecha, c.total, c.estado,
                pr.nombre_empresa AS proveedor,
-               COUNT(dc.id) AS cant_productos
+               COUNT(dc.id_compra_detalle) AS cant_productos
         FROM compras c
-        LEFT JOIN proveedores    pr ON c.id_proveedor = pr.id
-        LEFT JOIN compra_detalle dc ON dc.id_compra   = c.id
-        WHERE DATE(c.fecha) BETWEEN '$desde' AND '$hasta'
-        GROUP BY c.id
+        LEFT JOIN proveedores    pr ON c.id_proveedor = pr.id_proveedor
+        LEFT JOIN compra_detalle dc ON dc.id_compra   = c.id_compra
+        WHERE c.fecha BETWEEN '$desde' AND '$hasta'
+        GROUP BY c.id_compra
         ORDER BY c.fecha DESC";
 
 $res  = mysqli_query($conexion, $sql);
@@ -32,7 +32,7 @@ $rows = $res ? mysqli_fetch_all($res, MYSQLI_ASSOC) : [];
 $total_registros = count($rows);
 $total_monto     = array_sum(array_column($rows, 'total'));
 $total_pagadas   = count(array_filter($rows, fn($r) => $r['estado'] === 'Aceptado'));
-$total_pend      = $total_registros - $total_pagadas;
+$total_anul      = count(array_filter($rows, fn($r) => $r['estado'] === 'Anulado'));
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -117,7 +117,7 @@ $total_pend      = $total_registros - $total_pagadas;
 
         /* ── TABLA DATOS ── */
         .tabla-datos thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .tabla-datos th {
@@ -143,7 +143,7 @@ $total_pend      = $total_registros - $total_pagadas;
         }
 
         .badge-verde  { background: #d4edda; color: #28a745; }
-        .badge-naranja{ background: #fff3cd; color: #856404; }
+        .badge-rojo   { background: #fdecea; color: #e63946; }
 
         /* ── VALORES ── */
         .txt-azul  { color: #2f6fed; font-weight: bold; }
@@ -176,7 +176,7 @@ $total_pend      = $total_registros - $total_pagadas;
 
         /* ── FOOTER ── */
         .pdf-footer-line {
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             margin-top: 25px;
             margin-bottom: 8px;
         }
@@ -217,18 +217,18 @@ $total_pend      = $total_registros - $total_pagadas;
         <svg class="pdf-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <!-- Caja / paquete -->
             <rect x="12" y="28" width="40" height="26" rx="2"
-                  stroke="#00bcd4" stroke-width="3" stroke-linejoin="round"/>
+                  stroke="#e63946" stroke-width="3" stroke-linejoin="round"/>
             <polyline points="12,28 32,12 52,28"
-                      stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                      stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
             <line x1="32" y1="28" x2="32" y2="54"
-                  stroke="#00bcd4" stroke-width="2" stroke-linecap="round"/>
+                  stroke="#e63946" stroke-width="2" stroke-linecap="round"/>
             <line x1="12" y1="28" x2="52" y2="28"
-                  stroke="#00bcd4" stroke-width="2" stroke-linecap="round"/>
+                  stroke="#e63946" stroke-width="2" stroke-linecap="round"/>
             <!-- Flecha hacia abajo (compra/entrada) -->
             <line x1="44" y1="10" x2="44" y2="22"
-                  stroke="#00bcd4" stroke-width="3" stroke-linecap="round"/>
+                  stroke="#e63946" stroke-width="3" stroke-linecap="round"/>
             <polyline points="40,18 44,22 48,18"
-                      stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                      stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div class="pdf-titulo">REPORTE DE COMPRAS POR FECHA</div>
     </div>
@@ -293,7 +293,7 @@ $total_pend      = $total_registros - $total_pagadas;
                     <td class="col-center"><?php echo (int)$r['cant_productos']; ?></td>
                     <td class="col-center txt-azul">RD$ <?php echo number_format($r['total'], 2); ?></td>
                     <td class="col-center">
-                        <span class="badge-pdf <?php echo $pagada ? 'badge-verde' : 'badge-naranja'; ?>">
+                        <span class="badge-pdf <?php echo $pagada ? 'badge-verde' : 'badge-rojo'; ?>">
                             <?php echo htmlspecialchars($r['estado']); ?>
                         </span>
                     </td>
@@ -313,12 +313,12 @@ $total_pend      = $total_registros - $total_pagadas;
                 <td class="val"><?php echo $total_registros; ?></td>
             </tr>
             <tr>
-                <td class="label">Órdenes Pagadas:</td>
+                <td class="label">Órdenes Aceptadas:</td>
                 <td class="val txt-verde"><?php echo $total_pagadas; ?></td>
             </tr>
             <tr>
-                <td class="label">Órdenes Pendientes:</td>
-                <td class="val txt-rojo"><?php echo $total_pend; ?></td>
+                <td class="label">Órdenes Anuladas:</td>
+                <td class="val txt-rojo"><?php echo $total_anul; ?></td>
             </tr>
             <tr>
                 <td class="label">Monto Total Compras:</td>

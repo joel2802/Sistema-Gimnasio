@@ -16,17 +16,18 @@ $desde = mysqli_real_escape_string($conexion, $fecha_desde);
 $hasta = mysqli_real_escape_string($conexion, $fecha_hasta);
 
 // ── CONSTRUCCIÓN DE CONSULTA CON FILTROS ──
-$where_sql = "WHERE DATE(v.fecha) BETWEEN '$desde' AND '$hasta' AND v.estado = 'Aceptado'";
+$where_sql = "WHERE v.fecha BETWEEN '$desde' AND '$hasta' AND v.estado = 'Aceptado'";
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
-    $where_sql .= " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b' OR v.tipo_pago LIKE '$b')";
+    $where_sql .= " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b' OR v.tipo_pago LIKE '$b')";
 }
 
 // 1. Contar total de registros filtrados
-$sql_count = "SELECT COUNT(DISTINCT v.id) AS total 
+$sql_count = "SELECT COUNT(DISTINCT v.id_venta) AS total 
               FROM ventas v
-              LEFT JOIN clientes c     ON v.id_cliente = c.id
-              LEFT JOIN venta_detalle dv ON dv.id_venta = v.id
+              LEFT JOIN clientes c ON v.id_cliente = c.id_cliente
+              LEFT JOIN persona  pe ON c.id_persona = pe.id_persona
+              LEFT JOIN venta_detalle dv ON dv.id_venta = v.id_venta
               $where_sql";
 $res_count = mysqli_query($conexion, $sql_count);
 $row_count = mysqli_fetch_assoc($res_count);
@@ -41,13 +42,14 @@ $offset = ($pagina - 1) * $por_pagina;
 
 // 2. Consulta de registros para la página actual
 $sql = "SELECT v.fecha, v.total, v.tipo_pago, v.estado,
-               CONCAT(c.nombre,' ',c.apellido) AS cliente,
-               COUNT(dv.id) AS cant_productos
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS cliente,
+               COUNT(dv.id_venta_detalle) AS cant_productos
         FROM ventas v
-        LEFT JOIN clientes c     ON v.id_cliente = c.id
-        LEFT JOIN venta_detalle dv ON dv.id_venta = v.id
+        LEFT JOIN clientes c ON v.id_cliente = c.id_cliente
+        LEFT JOIN persona  pe ON c.id_persona = pe.id_persona
+        LEFT JOIN venta_detalle dv ON dv.id_venta = v.id_venta
         $where_sql
-        GROUP BY v.id
+        GROUP BY v.id_venta
         ORDER BY v.fecha DESC
         LIMIT $offset, $por_pagina";
 
@@ -58,12 +60,13 @@ $rows = mysqli_fetch_all($res, MYSQLI_ASSOC);
 // Cálculos globales de totales para KPIs basados en el rango de fechas y búsqueda actual
 $sql_kpi = "SELECT 
                 SUM(v.total) as total_monto,
-                COUNT(v.id) as total_transacciones,
+                COUNT(v.id_venta) as total_transacciones,
                 SUM(CASE WHEN v.tipo_pago = 'Efectivo' THEN v.total ELSE 0 END) as total_efectivo,
                 SUM(CASE WHEN v.tipo_pago = 'Tarjeta' THEN v.total ELSE 0 END) as total_tarjeta,
                 SUM(CASE WHEN v.tipo_pago = 'Transferencia' THEN v.total ELSE 0 END) as total_transfer
             FROM ventas v
-            LEFT JOIN clientes c ON v.id_cliente = c.id
+            LEFT JOIN clientes c ON v.id_cliente = c.id_cliente
+            LEFT JOIN persona  pe ON c.id_persona = pe.id_persona
             $where_sql";
 $res_kpi = mysqli_query($conexion, $sql_kpi);
 $dat_kpi = mysqli_fetch_assoc($res_kpi);
@@ -259,7 +262,7 @@ $kpi_transfer     = (float)($dat_kpi['total_transfer'] ?? 0);
         }
 
         .rep-tabla-ref thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .rep-tabla-ref th {

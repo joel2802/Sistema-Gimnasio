@@ -10,21 +10,22 @@ $buscar       = isset($_GET['buscar']) ? trim($_GET['buscar']) : '';
 $desde = mysqli_real_escape_string($conexion, $fecha_desde);
 $hasta = mysqli_real_escape_string($conexion, $fecha_hasta);
 
-$where_sql = "WHERE DATE(v.fecha) BETWEEN '$desde' AND '$hasta' AND v.estado = 'Aceptado'";
+$where_sql = "WHERE v.fecha BETWEEN '$desde' AND '$hasta' AND v.estado = 'Aceptado'";
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
-    $where_sql .= " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b' OR v.tipo_pago LIKE '$b')";
+    $where_sql .= " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b' OR v.tipo_pago LIKE '$b')";
 }
 
 // Obtener todos los registros filtrados para el reporte PDF completo
 $sql = "SELECT v.fecha, v.total, v.tipo_pago, v.estado,
-               CONCAT(c.nombre,' ',c.apellido) AS cliente,
-               COUNT(dv.id) AS cant_productos
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS cliente,
+               COUNT(dv.id_venta_detalle) AS cant_productos
         FROM ventas v
-        LEFT JOIN clientes c     ON v.id_cliente = c.id
-        LEFT JOIN venta_detalle dv ON dv.id_venta = v.id
+        LEFT JOIN clientes c ON v.id_cliente = c.id_cliente
+        LEFT JOIN persona  pe ON c.id_persona = pe.id_persona
+        LEFT JOIN venta_detalle dv ON dv.id_venta = v.id_venta
         $where_sql
-        GROUP BY v.id
+        GROUP BY v.id_venta
         ORDER BY v.fecha DESC";
 
 $res  = mysqli_query($conexion, $sql);
@@ -109,7 +110,7 @@ $transfer            = array_sum(array_map(fn($r)=>$r['tipo_pago']==='Transferen
         }
 
         .tabla-principal th { 
-            background-color: #00bcd4 !important; 
+            background-color: #e63946 !important; 
             color: #fff !important; 
             padding: 10px 12px; 
             font-size: 11px; 
@@ -173,7 +174,7 @@ $transfer            = array_sum(array_map(fn($r)=>$r['tipo_pago']==='Transferen
 
         .footer-line {
             margin-top: 30px;
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             padding-top: 8px;
             text-align: center;
             font-size: 11px;

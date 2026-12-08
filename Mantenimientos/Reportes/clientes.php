@@ -16,24 +16,24 @@ $campos_validos = ['Nombre', 'Cédula', 'Teléfono', 'Correo', 'Sexo', 'Estado']
 if (!in_array($campo_filtro, $campos_validos)) $campo_filtro = 'Nombre';
 
 // ── CONSTRUCCIÓN DE CONSULTA CON FILTROS ──
-$where = "WHERE 1=1";
+$where = "WHERE 1=1 AND c.estado <> 'eliminado'";
 if ($filtro_estado === 'Activo')   $where .= " AND c.estado = 'Activo'";
 if ($filtro_estado === 'Inactivo') $where .= " AND c.estado = 'Inactivo'";
 
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
     switch ($campo_filtro) {
-        case 'Nombre':   $where .= " AND (CONCAT_WS(' ', c.nombre, c.apellido) LIKE '$b' OR CONCAT_WS(' ', c.apellido, c.nombre) LIKE '$b')"; break;
-        case 'Cédula':   $where .= " AND c.cedula LIKE '$b'"; break;
+        case 'Nombre':   $where .= " AND (CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) LIKE '$b' OR CONCAT_WS(' ', pe.apellido_p, pe.apellido_m, pe.nombre, pe.nombre_dos) LIKE '$b')"; break;
+        case 'Cédula':   $where .= " AND pe.cedula LIKE '$b'"; break;
         case 'Teléfono': $where .= " AND c.celular LIKE '$b'"; break;
-        case 'Correo':   $where .= " AND c.correo LIKE '$b'"; break;
-        case 'Sexo':     $where .= " AND c.sexo LIKE '$b'"; break;
+        case 'Correo':   $where .= " AND pe.email LIKE '$b'"; break;
+        case 'Sexo':     $where .= " AND pe.sexo LIKE '$b'"; break;
         case 'Estado':   $where .= " AND c.estado LIKE '$b'"; break;
     }
 }
 
 // 1. Contar total de registros filtrados
-$sql_count = "SELECT COUNT(DISTINCT c.id) AS total FROM clientes c $where";
+$sql_count = "SELECT COUNT(DISTINCT c.id_cliente) AS total FROM clientes c INNER JOIN persona pe ON c.id_persona = pe.id_persona $where";
 $res_count = mysqli_query($conexion, $sql_count);
 $row_count = mysqli_fetch_assoc($res_count);
 $total_registros = (int)($row_count['total'] ?? 0);
@@ -46,14 +46,18 @@ if ($pagina > $total_paginas) $pagina = $total_paginas;
 $offset = ($pagina - 1) * $por_pagina;
 
 // 2. Consulta de registros para la página actual
-$sql = "SELECT c.*,
-               COUNT(DISTINCT s.id) AS total_servicios,
+$sql = "SELECT c.id_cliente, c.celular, c.estado,
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               pe.cedula, pe.email AS correo, pe.sexo,
+               COUNT(DISTINCT s.id_servicio) AS total_servicios,
                MAX(s.fecha_vencimiento) AS ultima_membresia
         FROM clientes c
-        LEFT JOIN servicios s ON s.id_cliente = c.id
+        INNER JOIN persona pe ON c.id_persona = pe.id_persona
+        LEFT JOIN servicios s ON s.id_cliente = c.id_cliente
         $where
-        GROUP BY c.id
-        ORDER BY c.apellido ASC, c.nombre ASC
+        GROUP BY c.id_cliente, pe.id_persona
+        ORDER BY pe.apellido_p ASC, pe.nombre ASC
         LIMIT $offset, $por_pagina";
 
 $res  = mysqli_query($conexion, $sql);
@@ -235,7 +239,7 @@ $rows = mysqli_fetch_all($res, MYSQLI_ASSOC);
         }
 
         .rep-tabla-ref thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .rep-tabla-ref th {
@@ -455,8 +459,8 @@ $rows = mysqli_fetch_all($res, MYSQLI_ASSOC);
                                 <td style="text-align:center;"><?php echo (int) $r['total_servicios']; ?></td>
                                 <td><?php echo $r['ultima_membresia'] ?? '—'; ?></td>
                                 <td>
-                                    <span class="badge <?php echo $r['estado'] === 'Activo' ? 'badge-verde' : 'badge-rojo'; ?>">
-                                        <?php echo $r['estado']; ?>
+                                    <span class="badge <?php echo strtolower($r['estado']) === 'activo' ? 'badge-verde' : 'badge-rojo'; ?>">
+                                        <?php echo htmlspecialchars(ucfirst($r['estado'])); ?>
                                     </span>
                                 </td>
                             </tr>

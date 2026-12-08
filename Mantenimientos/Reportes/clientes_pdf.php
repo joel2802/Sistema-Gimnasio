@@ -18,47 +18,55 @@ $campos_validos = ['Nombre', 'Cédula', 'Teléfono', 'Correo', 'Sexo', 'Estado']
 if (!in_array($campo_filtro, $campos_validos)) $campo_filtro = 'Nombre';
 
 // ── CONSTRUCCIÓN DE FILTROS SQL ──
-$where = "WHERE 1=1";
+$where = "WHERE 1=1 AND c.estado <> 'eliminado'";
 if ($filtro_estado === 'Activo')   $where .= " AND c.estado = 'Activo'";
 if ($filtro_estado === 'Inactivo') $where .= " AND c.estado = 'Inactivo'";
 
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
     switch ($campo_filtro) {
-        case 'Nombre':   $where .= " AND (CONCAT_WS(' ', c.nombre, c.apellido) LIKE '$b' OR CONCAT_WS(' ', c.apellido, c.nombre) LIKE '$b')"; break;
-        case 'Cédula':   $where .= " AND c.cedula LIKE '$b'"; break;
+        case 'Nombre':   $where .= " AND (CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) LIKE '$b' OR CONCAT_WS(' ', pe.apellido_p, pe.apellido_m, pe.nombre, pe.nombre_dos) LIKE '$b')"; break;
+        case 'Cédula':   $where .= " AND pe.cedula LIKE '$b'"; break;
         case 'Teléfono': $where .= " AND c.celular LIKE '$b'"; break;
-        case 'Correo':   $where .= " AND c.correo LIKE '$b'"; break;
-        case 'Sexo':     $where .= " AND c.sexo LIKE '$b'"; break;
+        case 'Correo':   $where .= " AND pe.email LIKE '$b'"; break;
+        case 'Sexo':     $where .= " AND pe.sexo LIKE '$b'"; break;
         case 'Estado':   $where .= " AND c.estado LIKE '$b'"; break;
     }
 }
 
 // ── CONSULTA DE DATOS UNIFICADA (CUENTAS POR COBRAR Y SERVICIOS) ──
-$sql = "SELECT c.*,
-               COALESCE(COUNT(DISTINCT s.id), 0) AS total_facturas,
+$sql = "SELECT c.id_cliente, c.celular, c.estado,
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               pe.cedula, pe.email AS correo, pe.sexo,
+               COALESCE(COUNT(DISTINCT s.id_servicio), 0) AS total_facturas,
                COALESCE(SUM(CASE WHEN cxc.saldo_pendiente > 0 AND cxc.estado != 'Pagada' THEN 1 ELSE 0 END), 0) AS total_pendientes,
                COALESCE(SUM(CASE WHEN cxc.estado != 'Pagada' THEN cxc.saldo_pendiente ELSE 0 END), 0.00) AS saldo_cliente
         FROM clientes c
-        LEFT JOIN servicios s ON s.id_cliente = c.id
-        LEFT JOIN cuentas_por_cobrar cxc ON cxc.id_servicio = s.id
+        INNER JOIN persona pe ON c.id_persona = pe.id_persona
+        LEFT JOIN servicios s ON s.id_cliente = c.id_cliente
+        LEFT JOIN cuentas_por_cobrar cxc ON cxc.id_servicio = s.id_servicio
         $where
-        GROUP BY c.id
-        ORDER BY c.apellido ASC, c.nombre ASC";
+        GROUP BY c.id_cliente, pe.id_persona
+        ORDER BY pe.apellido_p ASC, pe.nombre ASC";
 
 $res = mysqli_query($conexion, $sql);
 
 // Fallback en caso de que la tabla cuentas_por_cobrar varíe su estructura
 if (!$res) {
-    $sql = "SELECT c.*,
-                   COALESCE(COUNT(DISTINCT s.id), 0) AS total_facturas,
+    $sql = "SELECT c.id_cliente, c.celular, c.estado,
+               CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               pe.cedula, pe.email AS correo, pe.sexo,
+                   COALESCE(COUNT(DISTINCT s.id_servicio), 0) AS total_facturas,
                    0 AS total_pendientes,
                    0.00 AS saldo_cliente
             FROM clientes c
-            LEFT JOIN servicios s ON s.id_cliente = c.id
+            INNER JOIN persona pe ON c.id_persona = pe.id_persona
+            LEFT JOIN servicios s ON s.id_cliente = c.id_cliente
             $where
-            GROUP BY c.id
-            ORDER BY c.apellido ASC, c.nombre ASC";
+            GROUP BY c.id_cliente, pe.id_persona
+            ORDER BY pe.apellido_p ASC, pe.nombre ASC";
     $res = mysqli_query($conexion, $sql);
 }
 
@@ -156,7 +164,7 @@ foreach ($rows as $r) {
         }
 
         .tabla-datos thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .tabla-datos th {
@@ -207,7 +215,7 @@ foreach ($rows as $r) {
         }
 
         .pdf-footer-line {
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             margin-top: 25px;
             margin-bottom: 8px;
         }
@@ -245,11 +253,11 @@ foreach ($rows as $r) {
     <!-- ENCABEZADO -->
     <div class="pdf-header">
         <svg class="pdf-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M14 18H54L48 38H20L14 18Z" stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M8 10H14L20 38H48" stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="22" cy="48" r="4" fill="#00bcd4"/>
-            <circle cx="44" cy="48" r="4" fill="#00bcd4"/>
-            <path d="M30 24L34 20M34 20L38 24M34 20V32" stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M14 18H54L48 38H20L14 18Z" stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M8 10H14L20 38H48" stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="22" cy="48" r="4" fill="#e63946"/>
+            <circle cx="44" cy="48" r="4" fill="#e63946"/>
+            <path d="M30 24L34 20M34 20L38 24M34 20V32" stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div class="pdf-titulo">REPORTE DE CLIENTES</div>
     </div>

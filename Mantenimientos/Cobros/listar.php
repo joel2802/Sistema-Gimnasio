@@ -27,33 +27,45 @@ define('NEGOCIO_TELEFONO', '000-000-0000');
 mysqli_query($conexion,
     "UPDATE cuentas_por_cobrar
         SET estado = 'Vencida'
-      WHERE COALESCE(NULLIF(estado,''), 'Pendiente') IN ('Pendiente', 'Parcial')
+      WHERE estado = 'Pendiente'
         AND COALESCE(NULLIF(fecha_limite,''), periodo_fin) < CURDATE()"
 );
 
 // ============================================
 // SERVICIOS DISPONIBLES Y SALDOS PENDIENTES
 // ============================================
-$sql_servicios = "SELECT s.id AS id_servicio, s.fecha_vencimiento, s.estado AS estado_servicio,
-                          p.id AS id_plan, p.nombre AS nombre_plan, p.precio,
-                          c.id AS id_cliente, c.nombre, c.apellido, c.celular AS telefono_cliente,
-                          cxc.id AS id_cxc, 
+$sql_servicios = "SELECT s.id_servicio, s.fecha_vencimiento, s.estado AS estado_servicio,
+                          p.id_plan, p.nombre AS nombre_plan, p.precio,
+                          c.id_cliente, pe.nombre AS nombre,
+                          CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+                          c.celular AS telefono_cliente,
+                          cxc.id_cuenta_por_cobrar AS id_cxc, 
                           COALESCE(cxc.saldo_pendiente, p.precio) AS saldo_pendiente, 
                           COALESCE(cxc.monto_pagado, 0) AS monto_pagado, 
                           COALESCE(cxc.monto_total, p.precio) AS monto_total, 
                           cxc.estado AS estado_cxc
                    FROM servicios s
-                   INNER JOIN planes p ON s.id_plan = p.id
-                   INNER JOIN clientes c ON s.id_cliente = c.id
-                   LEFT JOIN cuentas_por_cobrar cxc ON (cxc.id_servicio = s.id AND COALESCE(NULLIF(cxc.estado, ''), 'Pendiente') IN ('Pendiente', 'Parcial', 'Vencida'))
-                   WHERE c.estado = 'Activo'
-                   ORDER BY c.nombre ASC";
+                   INNER JOIN planes p ON s.id_plan = p.id_plan
+                   INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+                   INNER JOIN persona pe ON c.id_persona = pe.id_persona
+                   LEFT JOIN cuentas_por_cobrar cxc ON (cxc.id_servicio = s.id_servicio AND cxc.estado IN ('Pendiente', 'Vencida') AND cxc.saldo_pendiente > 0)
+                   WHERE c.estado = 'activo'
+                   ORDER BY pe.nombre ASC";
 $res_servicios = mysqli_query($conexion, $sql_servicios);
 
 $lista_servicios = [];
 if ($res_servicios && mysqli_num_rows($res_servicios) > 0) {
+    $hoy_lista = date('Y-m-d');
     while ($row = mysqli_fetch_assoc($res_servicios)) {
-        $lista_servicios[] = $row;
+        // Cobros solo ofrece lo que realmente se puede cobrar:
+        //  - servicios con saldo pendiente (cuenta por cobrar abierta), o
+        //  - servicios con el periodo ya vencido (hay que cobrar la renovación).
+        // Un servicio vigente y ya pagado NO aparece (no hay nada que cobrar).
+        $tiene_deuda = !empty($row['id_cxc']) && (float) $row['saldo_pendiente'] > 0;
+        $esta_vencido = !empty($row['fecha_vencimiento']) && $row['fecha_vencimiento'] < $hoy_lista;
+        if ($tiene_deuda || $esta_vencido) {
+            $lista_servicios[] = $row;
+        }
     }
 }
 
@@ -62,7 +74,7 @@ if ($res_servicios && mysqli_num_rows($res_servicios) > 0) {
 // ============================================
 $sql_resumen = "SELECT COUNT(*) AS cantidad, COALESCE(SUM(monto), 0) AS total
                  FROM cobros
-                 WHERE MONTH(fecha_cobro) = MONTH(CURDATE()) AND YEAR(fecha_cobro) = YEAR(CURDATE())";
+                 WHERE estado = 'Aceptado' AND MONTH(fecha_cobro) = MONTH(CURDATE()) AND YEAR(fecha_cobro) = YEAR(CURDATE())";
 $resumen_mes = mysqli_fetch_assoc(mysqli_query($conexion, $sql_resumen));
 
 // ============================================
@@ -71,9 +83,9 @@ $resumen_mes = mysqli_fetch_assoc(mysqli_query($conexion, $sql_resumen));
 $resumen_cxc = mysqli_fetch_assoc(mysqli_query($conexion,
     "SELECT
         COALESCE(SUM(saldo_pendiente), 0)                                      AS total_pendiente,
-        SUM(COALESCE(NULLIF(estado, ''), 'Pendiente') = 'Pendiente')           AS cant_pendiente,
-        SUM(COALESCE(estado, '') = 'Vencida')                                  AS cant_vencida,
-        SUM(COALESCE(estado, '') = 'Pagada')                                   AS cant_pagada
+        COALESCE(SUM(estado = 'Pendiente'), 0)                                 AS cant_pendiente,
+        COALESCE(SUM(estado = 'Vencida'), 0)                                   AS cant_vencida,
+        COALESCE(SUM(estado = 'Pagada'), 0)                                    AS cant_pagada
      FROM cuentas_por_cobrar"
 ));
 if (!$resumen_cxc) {
@@ -85,11 +97,13 @@ if (!$resumen_cxc) {
 // ============================================
 $sql_todos = "SELECT co.fecha_cobro, co.metodo_pago, co.monto, co.usuario,
                      p.nombre AS nombre_plan,
-                     CONCAT(c.nombre, ' ', c.apellido) AS nombre_cliente
+                     CONCAT_WS(' ', pe.nombre, pe.apellido_p, pe.apellido_m) AS nombre_cliente
               FROM cobros co
-              INNER JOIN planes p ON co.id_plan = p.id
-              INNER JOIN clientes c ON co.id_cliente = c.id
-              ORDER BY co.id DESC";
+              INNER JOIN planes p ON co.id_plan = p.id_plan
+              INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+              INNER JOIN persona pe ON c.id_persona = pe.id_persona
+              WHERE co.estado = 'Aceptado'
+              ORDER BY co.id_cobro DESC";
 $res_todos   = mysqli_query($conexion, $sql_todos);
 $todos_cobros = [];
 while ($f = mysqli_fetch_assoc($res_todos)) {
@@ -103,7 +117,7 @@ $cobros_por_pagina = 10;
 $pagina_actual = isset($_GET['pagina']) ? (int) $_GET['pagina'] : 1;
 if ($pagina_actual < 1) $pagina_actual = 1;
 
-$total_cobros = mysqli_fetch_assoc(mysqli_query($conexion, "SELECT COUNT(*) AS total FROM cobros"))['total'];
+$total_cobros = mysqli_fetch_assoc(mysqli_query($conexion, "SELECT COUNT(*) AS total FROM cobros WHERE estado = 'Aceptado'"))['total'];
 $total_paginas = max(1, (int) ceil($total_cobros / $cobros_por_pagina));
 if ($pagina_actual > $total_paginas) $pagina_actual = $total_paginas;
 
@@ -111,12 +125,14 @@ $offset = ($pagina_actual - 1) * $cobros_por_pagina;
 
 $sql = "SELECT co.*,
                p.nombre AS nombre_plan,
-               CONCAT(c.nombre, ' ', c.apellido) AS nombre_cliente,
+               CONCAT_WS(' ', pe.nombre, pe.apellido_p, pe.apellido_m) AS nombre_cliente,
                c.celular AS telefono_cliente
         FROM cobros co
-        INNER JOIN planes p ON co.id_plan = p.id
-        INNER JOIN clientes c ON co.id_cliente = c.id
-        ORDER BY co.id DESC
+        INNER JOIN planes p ON co.id_plan = p.id_plan
+        INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+        INNER JOIN persona pe ON c.id_persona = pe.id_persona
+        WHERE co.estado = 'Aceptado'
+        ORDER BY co.id_cobro DESC
         LIMIT ? OFFSET ?";
 
 $stmt = mysqli_prepare($conexion, $sql);
@@ -142,60 +158,43 @@ $cxc_por_pagina = 10;
 $pagina_cxc = isset($_GET['pagina_cxc']) ? (int) $_GET['pagina_cxc'] : 1;
 if ($pagina_cxc < 1) $pagina_cxc = 1;
 
-if ($filtro_cxc === 'Todas') {
-    $res_count_cxc = mysqli_query($conexion, "SELECT COUNT(*) AS t FROM cuentas_por_cobrar");
-} elseif ($filtro_cxc === 'Pendiente') {
-    // "Pendientes" = todo lo que tiene saldo sin pagar (Pendiente + Parcial + Vencida con saldo)
-    $res_count_cxc = mysqli_query($conexion,
-        "SELECT COUNT(*) AS t FROM cuentas_por_cobrar
-          WHERE COALESCE(NULLIF(estado,''),'Pendiente') IN ('Pendiente','Parcial','Vencida')
-            AND saldo_pendiente > 0"
-    );
-} else {
-    $stmt_count_cxc = mysqli_prepare($conexion, "SELECT COUNT(*) AS t FROM cuentas_por_cobrar WHERE COALESCE(NULLIF(estado, ''), 'Pendiente') = ?");
-    mysqli_stmt_bind_param($stmt_count_cxc, "s", $filtro_cxc);
-    mysqli_stmt_execute($stmt_count_cxc);
-    $res_count_cxc = mysqli_stmt_get_result($stmt_count_cxc);
-}
+// Estados reales en BD: Pendiente | Vencida | Pagada.
+// "Parcial" es solo visual: Pendiente/Vencida con algo ya abonado.
+$where_cxc = match ($filtro_cxc) {
+    'Pendiente' => "WHERE cxc.estado IN ('Pendiente','Vencida') AND cxc.saldo_pendiente > 0",
+    'Parcial'   => "WHERE cxc.estado IN ('Pendiente','Vencida') AND cxc.monto_pagado > 0 AND cxc.saldo_pendiente > 0",
+    'Vencida'   => "WHERE cxc.estado = 'Vencida'",
+    'Pagada'    => "WHERE cxc.estado = 'Pagada'",
+    default     => ""
+};
+
+$res_count_cxc = mysqli_query($conexion, "SELECT COUNT(*) AS t FROM cuentas_por_cobrar cxc $where_cxc");
 $total_cxc = $res_count_cxc ? (int) mysqli_fetch_assoc($res_count_cxc)['t'] : 0;
 $total_paginas_cxc = max(1, (int) ceil($total_cxc / $cxc_por_pagina));
 if ($pagina_cxc > $total_paginas_cxc) $pagina_cxc = $total_paginas_cxc;
 $offset_cxc = ($pagina_cxc - 1) * $cxc_por_pagina;
 
 $cuentas = [];
-// CORRECCIÓN APLICADA AQUÍ: Se eliminó s.fecha_vencimiento del COALESCE
-$sql_cxc_base = "SELECT cxc.*,
-                        p.nombre AS nombre_plan,
-                        CONCAT(c.nombre, ' ', c.apellido) AS nombre_cliente,
-                        s.fecha_vencimiento AS servicio_vencimiento,
-                        COALESCE(NULLIF(cxc.fecha_limite, ''), cxc.periodo_fin) AS fecha_vencimiento_real,
-                        COALESCE(NULLIF(cxc.estado, ''), 'Pendiente') AS estado_real
-                 FROM cuentas_por_cobrar cxc
-                 INNER JOIN planes p   ON cxc.id_plan    = p.id
-                 INNER JOIN clientes c ON cxc.id_cliente = c.id
-                 LEFT JOIN servicios s ON cxc.id_servicio = s.id";
-
-if ($filtro_cxc === 'Todas') {
-    $sql_cxc = $sql_cxc_base . " ORDER BY CASE COALESCE(NULLIF(cxc.estado, ''), 'Pendiente') WHEN 'Pendiente' THEN 1 WHEN 'Vencida' THEN 2 ELSE 3 END, cxc.fecha_registro DESC LIMIT ? OFFSET ?";
-    $stmt_cxc = mysqli_prepare($conexion, $sql_cxc);
-    mysqli_stmt_bind_param($stmt_cxc, "ii", $cxc_por_pagina, $offset_cxc);
-} elseif ($filtro_cxc === 'Pendiente') {
-    // Muestra todo con saldo pendiente sin importar el estado exacto
-    $sql_cxc = $sql_cxc_base . " WHERE COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial','Vencida') AND cxc.saldo_pendiente > 0 ORDER BY CASE COALESCE(NULLIF(cxc.estado,''),'Pendiente') WHEN 'Pendiente' THEN 1 WHEN 'Parcial' THEN 2 WHEN 'Vencida' THEN 3 ELSE 4 END, cxc.fecha_registro DESC LIMIT ? OFFSET ?";
-    $stmt_cxc = mysqli_prepare($conexion, $sql_cxc);
-    mysqli_stmt_bind_param($stmt_cxc, "ii", $cxc_por_pagina, $offset_cxc);
-} else {
-    $sql_cxc = $sql_cxc_base . " WHERE COALESCE(NULLIF(cxc.estado, ''), 'Pendiente') = ? ORDER BY cxc.fecha_registro DESC LIMIT ? OFFSET ?";
-    $stmt_cxc = mysqli_prepare($conexion, $sql_cxc);
-    mysqli_stmt_bind_param($stmt_cxc, "sii", $filtro_cxc, $cxc_por_pagina, $offset_cxc);
-}
-if ($stmt_cxc) {
-    mysqli_stmt_execute($stmt_cxc);
-    $res_cxc = mysqli_stmt_get_result($stmt_cxc);
+$sql_cxc = "SELECT cxc.*,
+                   p.nombre AS nombre_plan,
+                   CONCAT_WS(' ', pe.nombre, pe.apellido_p, pe.apellido_m) AS nombre_cliente,
+                   s.fecha_vencimiento AS servicio_vencimiento,
+                   COALESCE(cxc.fecha_limite, cxc.periodo_fin) AS fecha_vencimiento_real,
+                   CASE WHEN cxc.estado = 'Pendiente' AND cxc.monto_pagado > 0 AND cxc.saldo_pendiente > 0
+                        THEN 'Parcial' ELSE cxc.estado END AS estado_real
+            FROM cuentas_por_cobrar cxc
+            INNER JOIN planes p    ON cxc.id_plan    = p.id_plan
+            INNER JOIN clientes c  ON cxc.id_cliente = c.id_cliente
+            INNER JOIN persona pe  ON c.id_persona   = pe.id_persona
+            LEFT JOIN servicios s  ON cxc.id_servicio = s.id_servicio
+            $where_cxc
+            ORDER BY FIELD(cxc.estado, 'Vencida', 'Pendiente', 'Pagada'), cxc.fecha_registro DESC
+            LIMIT $cxc_por_pagina OFFSET $offset_cxc";
+$res_cxc = mysqli_query($conexion, $sql_cxc);
+if ($res_cxc) {
     while ($fila = mysqli_fetch_assoc($res_cxc)) {
         $cuentas[] = $fila;
     }
-    mysqli_stmt_close($stmt_cxc);
 }
 ?>
 <!DOCTYPE html>
@@ -211,7 +210,7 @@ if ($stmt_cxc) {
         .tarjeta-resumen { flex: 1; background: #fff; border-radius: 8px; padding: 16px 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
         .tarjeta-resumen .etiqueta { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #888; display: block; margin-bottom: 6px; }
         .tarjeta-resumen .valor { font-size: 22px; font-weight: bold; color: #1a1a2e; }
-        .tarjeta-resumen.destacada .valor { color: #2f6fed; }
+        .tarjeta-resumen.destacada .valor { color: #1a1a2e; }
         .enlace-reporte { display: inline-block; margin-top: 4px; font-size: 13px; color: #2f6fed; text-decoration: none; font-weight: 600; }
         .enlace-reporte:hover { text-decoration: underline; }
         
@@ -370,7 +369,9 @@ if ($stmt_cxc) {
     </style>
 </head>
 <body>
+
     <div class="layout">
+
         <!-- SIDEBAR -->
         <aside class="sidebar">
             <div class="logo">
@@ -378,75 +379,79 @@ if ($stmt_cxc) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-                <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-                <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                        <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                        <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                        <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                        <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                        <li><a href="../Categorias/listar.php">🏷️Categorías</a></li>
-                        <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                        <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                        <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
-                        
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
-
 
                 <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
                 <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                
-
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+<!-- Iconos (librería local, funciona sin internet) -->
+    <script src="../../recursos/scripts/lucide.min.js"></script>
+    <script>lucide.createIcons();</script>
 
         <!-- CONTENIDO MAIN -->
         <main class="contenido">
@@ -463,7 +468,7 @@ if ($stmt_cxc) {
                     <div class="tarjeta-resumen destacada">
                         <span class="etiqueta">Cobrado este mes</span>
                         <span class="valor">RD$ <?php echo number_format((float) $resumen_mes['total'], 2); ?></span>
-                        <a href="reporte.php" class="enlace-reporte">📊 Ver reporte de ingresos »</a>
+                        <a href="reporte.php" class="enlace-reporte">Ver reporte de ingresos »</a>
                     </div>
                     <div class="tarjeta-resumen">
                         <span class="etiqueta">Cobros registrados este mes</span>
@@ -473,19 +478,19 @@ if ($stmt_cxc) {
 
                 <div class="tarjetas-resumen" style="margin-bottom:24px;">
                     <div class="tarjeta-resumen" style="border-left:4px solid #2f6fed;">
-                        <span class="etiqueta">🔥 Total por cobrar</span>
-                        <span class="valor" style="color:#2f6fed;">RD$ <?php echo number_format((float) $resumen_cxc['total_pendiente'], 2); ?></span>
+                        <span class="etiqueta">Total por cobrar</span>
+                        <span class="valor" style="color:#1a1a2e;">RD$ <?php echo number_format((float) $resumen_cxc['total_pendiente'], 2); ?></span>
                     </div>
                     <div class="tarjeta-resumen" style="border-left:4px solid #f4b400;">
-                        <span class="etiqueta">⏳ Pendientes</span>
+                        <span class="etiqueta">Pendientes</span>
                         <span class="valor" style="color:#f4b400;"><?php echo (int) $resumen_cxc['cant_pendiente']; ?></span>
                     </div>
                     <div class="tarjeta-resumen" style="border-left:4px solid #d9435e;">
-                        <span class="etiqueta">⚠ Vencidas</span>
+                        <span class="etiqueta">Vencidas</span>
                         <span class="valor" style="color:#d9435e;"><?php echo (int) $resumen_cxc['cant_vencida']; ?></span>
                     </div>
                     <div class="tarjeta-resumen" style="border-left:4px solid #28a745;">
-                        <span class="etiqueta">✅ Pagadas</span>
+                        <span class="etiqueta">Pagadas</span>
                         <span class="valor" style="color:#28a745;"><?php echo (int) $resumen_cxc['cant_pagada']; ?></span>
                     </div>
                 </div>
@@ -611,7 +616,7 @@ if ($stmt_cxc) {
                 <span class="modal-cerrar" onclick="cerrarModal()">&times;</span>
             </div>
 
-            <form id="formCobro" action="../../procesos/procesar_cobro.php" method="POST" class="form-modal">
+            <form id="formCobro" action="../../procesos/procesar_cobro.php" method="POST" class="form-modal" onsubmit="return validarClienteCobro();">
                 <!-- accion cambia a 'registrar_pago' cuando el cliente tiene CXC pendiente -->
                 <input type="hidden" name="accion" id="campoAccion" value="guardar_cobro">
                 <!-- id_cuenta se llena solo cuando es un abono a CXC existente -->
@@ -624,7 +629,7 @@ if ($stmt_cxc) {
                         <input type="text" id="buscadorCliente" autocomplete="off"
                                placeholder="🔍 Buscar por nombre..."
                                style="width:100%; padding:9px 12px; border:1px solid #ccc; border-radius:6px; font-size:14px; box-sizing:border-box;"
-                               oninput="filtrarClientes(this.value)"
+                               oninput="escribirBuscadorCliente(this.value)"
                                onfocus="mostrarDropdown()"
                                onblur="setTimeout(ocultarDropdown, 200)">
                         <!-- campo hidden real que se envía al form -->
@@ -779,7 +784,13 @@ if ($stmt_cxc) {
             
             if (params.has('error')) {
                 const errorMsg = params.get('error');
-                mostrarAlertaCustom('¡Atención!', 'Hubo un error al procesar la solicitud: ' + errorMsg, 'error');
+                const errores = {
+                    sin_saldo:     'Este servicio está al día y no tiene nada pendiente por cobrar.',
+                    monto_excede:  'El monto no puede ser mayor que el saldo pendiente.',
+                    ya_pagada:     'Esta cuenta ya está pagada.',
+                    monto_invalido:'El monto no es válido.'
+                };
+                mostrarAlertaCustom('¡Atención!', errores[errorMsg] || ('Hubo un error al procesar la solicitud: ' + errorMsg), 'error');
             }
         });
 
@@ -947,7 +958,7 @@ if ($stmt_cxc) {
             if (encontrados === 0) {
                 var sinRes = document.createElement('div');
                 sinRes.style.cssText = 'padding:12px 14px; font-size:13px; color:#999;';
-                sinRes.textContent = 'No se encontraron clientes.';
+                sinRes.textContent = q ? 'No se encontraron clientes.' : 'No hay clientes con cobros pendientes.';
                 dropdown.appendChild(sinRes);
             }
 
@@ -959,6 +970,10 @@ if ($stmt_cxc) {
             document.getElementById('campoServicio').value   = opt.value;
             document.getElementById('dropdownClientes').style.display = 'none';
 
+            // Ya elegido el cliente, el campo se bloquea: solo se cobra.
+            // Para cambiar de cliente se cierra el modal y se abre otro cobro.
+            bloquearCampoCliente(true);
+
             // Simular el cambio para actualizarInfoServicio
             // Pasamos el option directamente
             var fakeSelect = { value: opt.value, options: [null], selectedIndex: 0 };
@@ -967,7 +982,39 @@ if ($stmt_cxc) {
         }
 
         function mostrarDropdown() {
+            // Si el cliente viene fijo (botón $ de una cuenta), no se abre la lista
+            if (document.getElementById('buscadorCliente').readOnly) return;
             filtrarClientes(document.getElementById('buscadorCliente').value);
+        }
+
+        // Bloquea / desbloquea el campo Cliente / Servicio.
+        // Bloqueado = el cobro es de una cuenta concreta y no se puede cambiar el cliente.
+        function bloquearCampoCliente(bloquear) {
+            var campo = document.getElementById('buscadorCliente');
+            campo.readOnly = bloquear;
+            campo.style.background = bloquear ? '#f1f3f5' : '';
+            campo.style.cursor     = bloquear ? 'not-allowed' : '';
+            campo.tabIndex         = bloquear ? -1 : 0;
+            if (bloquear) document.getElementById('dropdownClientes').style.display = 'none';
+        }
+
+        // Si se escribe a mano después de elegir un cliente, la elección se anula:
+        // hay que volver a elegir de la lista (evita cobrar a otro cliente por error).
+        function escribirBuscadorCliente(texto) {
+            var oculto = document.getElementById('campoServicio');
+            if (oculto.value) {
+                oculto.value = '';
+                actualizarInfoServicio({ value: '', options: [null], selectedIndex: 0 });
+            }
+            filtrarClientes(texto);
+        }
+
+        function validarClienteCobro() {
+            if (!document.getElementById('campoServicio').value) {
+                mostrarAlertaCustom('Atención', 'Selecciona un cliente de la lista antes de registrar el cobro.', 'error');
+                return false;
+            }
+            return true;
         }
 
         function ocultarDropdown() {
@@ -976,6 +1023,7 @@ if ($stmt_cxc) {
         // ─────────────────────────────────────────────────────────────
 
         function prepararModalNuevo() {
+            bloquearCampoCliente(false);
             document.getElementById('formCobro').reset();
             document.getElementById('buscadorCliente').value  = '';
             document.getElementById('campoServicio').value    = '';
@@ -1100,6 +1148,8 @@ if ($stmt_cxc) {
                 var fakeSelect = { value: idServicio, options: [null], selectedIndex: 0 };
                 fakeSelect.options[0] = opt;
                 actualizarInfoServicio(fakeSelect);
+                // El cobro es de esta cuenta: el cliente no se puede cambiar
+                bloquearCampoCliente(true);
             }
             abrirModal();
         }

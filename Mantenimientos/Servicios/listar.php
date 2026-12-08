@@ -23,7 +23,7 @@ define('NEGOCIO_TELEFONO', '000-000-0000');
 // ============================================
 // CONSULTA DE PLANES Y CLIENTES (para los selects del modal)
 // ============================================
-$sql_planes = "SELECT * FROM planes ORDER BY nombre ASC";
+$sql_planes = "SELECT *, id_plan AS id FROM planes ORDER BY nombre ASC";
 $res_planes = mysqli_query($conexion, $sql_planes);
 
 $lista_planes = [];
@@ -37,7 +37,7 @@ if ($res_planes && mysqli_num_rows($res_planes) > 0) {
 $id_cliente_actual = null;
 if (isset($_GET['editar'])) {
     $id_editar_temp = (int) $_GET['editar'];
-    $res_temp = mysqli_query($conexion, "SELECT id_cliente FROM servicios WHERE id = $id_editar_temp");
+    $res_temp = mysqli_query($conexion, "SELECT id_cliente FROM servicios WHERE id_servicio = $id_editar_temp");
     if ($res_temp && $fila_temp = mysqli_fetch_assoc($res_temp)) {
         $id_cliente_actual = (int) $fila_temp['id_cliente'];
     }
@@ -47,11 +47,19 @@ if (isset($_GET['editar'])) {
 // el cliente que ya tenía asignado el servicio, aunque ahora esté Inactivo
 // (si no, el combobox se vería sin ese cliente seleccionado al editar)
 if ($id_cliente_actual) {
-    $sql_clientes = "SELECT id, nombre, apellido, estado FROM clientes
-                      WHERE estado = 'Activo' OR id = $id_cliente_actual
-                      ORDER BY nombre ASC";
+    $sql_clientes = "SELECT c.id_cliente AS id, p.nombre, CONCAT_WS(' ', p.apellido_p, p.apellido_m) AS apellido,
+                             CONCAT(UPPER(LEFT(c.estado, 1)), LOWER(SUBSTRING(c.estado, 2))) AS estado
+                      FROM clientes c
+                      INNER JOIN persona p ON p.id_persona = c.id_persona
+                      WHERE c.estado = 'activo' OR c.id_cliente = $id_cliente_actual
+                      ORDER BY p.nombre ASC";
 } else {
-    $sql_clientes = "SELECT id, nombre, apellido, estado FROM clientes WHERE estado = 'Activo' ORDER BY nombre ASC";
+    $sql_clientes = "SELECT c.id_cliente AS id, p.nombre, CONCAT_WS(' ', p.apellido_p, p.apellido_m) AS apellido,
+                             CONCAT(UPPER(LEFT(c.estado, 1)), LOWER(SUBSTRING(c.estado, 2))) AS estado
+                      FROM clientes c
+                      INNER JOIN persona p ON p.id_persona = c.id_persona
+                      WHERE c.estado = 'activo'
+                      ORDER BY p.nombre ASC";
 }
 $res_clientes = mysqli_query($conexion, $sql_clientes);
 
@@ -84,14 +92,15 @@ if ($pagina_actual > $total_paginas) {
 
 $offset = ($pagina_actual - 1) * $servicios_por_pagina;
 
-$sql = "SELECT s.*, 
-               p.nombre AS nombre_plan,
-               CONCAT(c.nombre, ' ', c.apellido) AS nombre_cliente,
-               c.celular AS telefono_cliente, c.estado AS estado_cliente
+$sql = "SELECT s.*, s.id_servicio AS id,
+               pl.nombre AS nombre_plan,
+               CONCAT_WS(' ', pe.nombre, pe.apellido_p, pe.apellido_m) AS nombre_cliente,
+               c.celular AS telefono_cliente, CONCAT(UPPER(LEFT(c.estado, 1)), LOWER(SUBSTRING(c.estado, 2))) AS estado_cliente
         FROM servicios s
-        INNER JOIN planes p ON s.id_plan = p.id
-        INNER JOIN clientes c ON s.id_cliente = c.id
-        ORDER BY s.id DESC 
+        INNER JOIN planes pl ON s.id_plan = pl.id_plan
+        INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+        INNER JOIN persona pe ON pe.id_persona = c.id_persona
+        ORDER BY s.id_servicio DESC 
         LIMIT ? OFFSET ?";
 
 $stmt = mysqli_prepare($conexion, $sql);
@@ -116,11 +125,31 @@ $servicio_editar = null;
 if (isset($_GET['editar'])) {
     $id_editar = (int) $_GET['editar'];
 
-    $sql_editar = "SELECT * FROM servicios WHERE id = ?";
+    $sql_editar = "SELECT *, id_servicio AS id FROM servicios WHERE id_servicio = ?";
     $stmt_editar = mysqli_prepare($conexion, $sql_editar);
     mysqli_stmt_bind_param($stmt_editar, "i", $id_editar);
     mysqli_stmt_execute($stmt_editar);
     $servicio_editar = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_editar));
+
+    // Lo realmente pagado y lo que falta vive en la cuenta por cobrar (Cobros).
+    // Se muestra eso en el formulario, no el valor viejo de servicios.cancelo.
+    $cxc_editar = null;
+    if ($servicio_editar) {
+        $stmt_cxc_ed = mysqli_prepare($conexion,
+            "SELECT monto_total, monto_pagado, saldo_pendiente
+               FROM cuentas_por_cobrar
+              WHERE id_servicio = ?
+              ORDER BY id_cuenta_por_cobrar DESC LIMIT 1");
+        if ($stmt_cxc_ed) {
+            mysqli_stmt_bind_param($stmt_cxc_ed, "i", $id_editar);
+            mysqli_stmt_execute($stmt_cxc_ed);
+            $cxc_editar = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cxc_ed));
+            mysqli_stmt_close($stmt_cxc_ed);
+        }
+        if ($cxc_editar) {
+            $servicio_editar['cancelo'] = $cxc_editar['monto_pagado'];
+        }
+    }
 }
 
 // ¿Estamos viendo el detalle de un servicio? (viene ?ver=ID en la URL) - SOLO LECTURA
@@ -128,13 +157,14 @@ $servicio_ver = null;
 if (isset($_GET['ver'])) {
     $id_ver = (int) $_GET['ver'];
 
-    $sql_ver = "SELECT s.*, p.nombre AS nombre_plan,
-                       CONCAT(c.nombre, ' ', c.apellido) AS nombre_cliente,
-                       c.celular AS telefono_cliente, c.estado AS estado_cliente
+    $sql_ver = "SELECT s.*, s.id_servicio AS id, pl.nombre AS nombre_plan,
+                       CONCAT_WS(' ', pe.nombre, pe.apellido_p, pe.apellido_m) AS nombre_cliente,
+                       c.celular AS telefono_cliente, CONCAT(UPPER(LEFT(c.estado, 1)), LOWER(SUBSTRING(c.estado, 2))) AS estado_cliente
                 FROM servicios s
-                INNER JOIN planes p ON s.id_plan = p.id
-                INNER JOIN clientes c ON s.id_cliente = c.id
-                WHERE s.id = ?";
+                INNER JOIN planes pl ON s.id_plan = pl.id_plan
+                INNER JOIN clientes c ON s.id_cliente = c.id_cliente
+                INNER JOIN persona pe ON pe.id_persona = c.id_persona
+                WHERE s.id_servicio = ?";
     $stmt_ver = mysqli_prepare($conexion, $sql_ver);
     mysqli_stmt_bind_param($stmt_ver, "i", $id_ver);
     mysqli_stmt_execute($stmt_ver);
@@ -264,74 +294,79 @@ if (isset($_GET['ver'])) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-                <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-                <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
-
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item abierto">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                         <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                         <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                         <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                         <li><a href="../Servicios/listar.php" class="activo">🛠️ Servicios</a></li>
-                         <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                         <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                         <li><a href="../Categorias/listar.php">🏷️Categorías</a></li>
-                         <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
-                         <li><a href="../Horarios/listar.php">&#128337; Horarios de Clases</a></li>
-                         <li><a href="../Clases/listar.php">&#127941; Clases y Actividades</a></li>
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php" class="activo"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
 
-
-                   <!-- ✅ REPORTES -->
+                <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+                <!-- Iconos (librería local, funciona sin internet) -->
+                <script src="../../recursos/scripts/lucide.min.js"></script>
+                <script>lucide.createIcons();</script>
 
         <!-- CONTENIDO -->
         <main class="contenido">
@@ -397,6 +432,9 @@ if (isset($_GET['ver'])) {
                             break;
                         case 'cancelo_invalido':
                             $toast_mensaje = 'El monto pagado debe ser un número válido (puede ser 0)';
+                            break;
+                        case 'cancelo_excede':
+                            $toast_mensaje = 'El abono no puede ser mayor que lo que falta por pagar';
                             break;
                         case 'estado_invalido':
                             $toast_mensaje = 'El estado enviado no es válido';
@@ -485,7 +523,7 @@ if (isset($_GET['ver'])) {
                                         <circle cx="12" cy="7.5" r="0.6" fill="currentColor" stroke="none"/>
                                     </svg>
                                 </a>
-                                <a href="#" class="btn-circulo btn-imprimir" title="Imprimir ticket"
+                                <a href="#" class="btn-circulo btn-imprimir" title="Imprimir factura"
                                    data-servicio='<?php echo htmlspecialchars(json_encode($s), ENT_QUOTES, 'UTF-8'); ?>'
                                    onclick="imprimirTicket(JSON.parse(this.getAttribute('data-servicio'))); return false;">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -615,9 +653,9 @@ if (isset($_GET['ver'])) {
                                 </select>
                             </div>
                             <div class="campo">
-                                <label>Monto pagado hoy <small style="color:#888; font-weight:normal;">(0 si no pagó nada)</small></label>
+                                <label>Monto a pagar hoy <small style="color:#888; font-weight:normal;">(abono nuevo; 0 si no paga nada)</small></label>
                                 <input type="number" step="0.01" min="0" name="cancelo" id="campoCancelo" placeholder="0.00"
-                                       value="<?php echo $servicio_editar ? htmlspecialchars($servicio_editar['cancelo']) : '0.00'; ?>">
+                                       value="0.00">
                                 <small id="hintPrecioPlan" style="color:#2f6fed; font-size:12px; display:none; margin-top:3px;"></small>
                             </div>
                         </div>
@@ -736,7 +774,7 @@ if (isset($_GET['ver'])) {
         <p class="ticket-linea">Fecha: <span id="tFecha"></span></p>
         <p class="ticket-linea">Caja Nro: <span id="tCaja">1</span></p>
         <p class="ticket-linea">Cajero: <span id="tCajero"></span></p>
-        <p class="ticket-linea ticket-negrita">TICKET NRO: <span id="tTicketNro"></span></p>
+        <p class="ticket-linea ticket-negrita">FACTURA NRO: <span id="tTicketNro"></span></p>
 
         <p class="ticket-separador">--------------------------------</p>
 
@@ -780,15 +818,85 @@ if (isset($_GET['ver'])) {
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="../../recursos/scripts/dashboard.js"></script>
     <script>
+        // Datos reales de la cuenta por cobrar del servicio que se está editando (o null)
+        const CXC_EDIT = <?php echo ($servicio_editar && !empty($cxc_editar))
+            ? json_encode([
+                'plan'   => (int) $servicio_editar['id_plan'],
+                'total'  => (float) $cxc_editar['monto_total'],
+                'pagado' => (float) $cxc_editar['monto_pagado'],
+                'saldo'  => (float) $cxc_editar['saldo_pendiente'],
+              ])
+            : 'null'; ?>;
+
+        // Periodo original del servicio que se edita (para detectar una renovación)
+        const SRV_EDIT = <?php echo $servicio_editar
+            ? json_encode([
+                'inicio' => $servicio_editar['fecha_inicio'],
+                'fin'    => $servicio_editar['fecha_vencimiento'],
+              ])
+            : 'null'; ?>;
+        const HOY_ISO = <?php echo json_encode(date('Y-m-d')); ?>;
+        let eraRenovacion = false;
+
+        // Renovación = periodo nuevo que empieza donde terminaba el anterior (o después),
+        // o servicio ya vencido al que se le extiende el vencimiento.
+        function esRenovacionForm() {
+            if (!SRV_EDIT || document.getElementById('inputAccion').value !== 'actualizar') return false;
+            const ini = document.getElementById('campoFechaInicio').value;
+            const fin = document.getElementById('campoFechaVencimiento').value;
+            if (!ini || !fin) return false;
+            const cambio = (ini !== SRV_EDIT.inicio || fin !== SRV_EDIT.fin);
+            const vencido = SRV_EDIT.fin < HOY_ISO;
+            return cambio && (ini >= SRV_EDIT.fin || (vencido && fin > SRV_EDIT.fin));
+        }
+
+        function revisarRenovacion() {
+            const renov = esRenovacionForm();
+            const cancelo = document.getElementById('campoCancelo');
+            if (renov !== eraRenovacion && cancelo) {
+                cancelo.value = '0.00'; // el abono se escribe de nuevo al cambiar de periodo
+            }
+            eraRenovacion = renov;
+            actualizarPrecioPlan(document.getElementById('campoPlan'));
+        }
+
         function actualizarPrecioPlan(select) {
-            const opt = select.options[select.selectedIndex];
-            const precio = parseFloat(opt.getAttribute('data-precio') || 0);
-            const hint   = document.getElementById('hintPrecioPlan');
-            // Solo mostramos el precio como referencia — NO lo ponemos en el campo.
-            // El cajero escribe lo que realmente pagó el cliente hoy.
+            const opt      = select.options[select.selectedIndex];
+            const precio   = parseFloat(opt.getAttribute('data-precio') || 0);
+            const hint     = document.getElementById('hintPrecioPlan');
+            const cancelo  = document.getElementById('campoCancelo');
+
+            // Tope = precio del plan. Si se conserva el plan que ya tiene cuenta por cobrar,
+            // el tope es el total de esa cuenta (no puede pagarse más de lo que se debe).
+            const renovacion = esRenovacionForm();
+            const mismoPlan = !renovacion && CXC_EDIT && String(select.value) === String(CXC_EDIT.plan);
+            const topeTotal = mismoPlan ? Math.max(precio, CXC_EDIT.total) : precio;
+            // El campo es un ABONO nuevo: máximo = lo que falta por pagar del periodo actual.
+            // En renovación o servicio nuevo, el máximo es el precio completo.
+            const yaPagado = (!renovacion && CXC_EDIT) ? CXC_EDIT.pagado : 0;
+            const tope = Math.max(0, topeTotal - yaPagado);
+
+            if (cancelo) {
+                if (topeTotal > 0) {
+                    cancelo.max = tope.toFixed(2);
+                    if (parseFloat(cancelo.value || 0) > tope) {
+                        cancelo.value = tope.toFixed(2);
+                    }
+                } else {
+                    cancelo.removeAttribute('max');
+                }
+            }
+
             if (hint) {
-                if (precio > 0) {
-                    hint.textContent = 'Precio del plan: RD$ ' + precio.toFixed(2);
+                if (topeTotal > 0) {
+                    let texto = 'Precio del plan: RD$ ' + precio.toFixed(2);
+                    if (renovacion) {
+                        texto += ' · Renovación: periodo nuevo, escribe cuánto paga hoy';
+                    } else if (mismoPlan) {
+                        texto += ' · Ya pagado: RD$ ' + CXC_EDIT.pagado.toFixed(2) +
+                                 ' · Pendiente: RD$ ' + tope.toFixed(2);
+                    }
+                    hint.textContent = texto;
                     hint.style.display = 'block';
                 } else {
                     hint.style.display = 'none';
@@ -796,18 +904,68 @@ if (isset($_GET['ver'])) {
             }
         }
 
+        // Limita lo que se escribe a mano en "Monto pagado hoy"
+        document.addEventListener('DOMContentLoaded', function () {
+            const plan    = document.getElementById('campoPlan');
+            const cancelo = document.getElementById('campoCancelo');
+            if (!plan || !cancelo) return;
+
+            cancelo.addEventListener('input', function () {
+                if (cancelo.max === '') return;
+                const max = parseFloat(cancelo.max);
+                if (parseFloat(cancelo.value || 0) > max) {
+                    cancelo.value = max.toFixed(2);
+                    if (typeof mostrarAlerta === 'function') {
+                        mostrarAlerta('El abono no puede ser mayor que lo que falta por pagar (máximo RD$ ' + max.toFixed(2) + ')', 'error');
+                    }
+                }
+            });
+
+            document.getElementById('campoFechaInicio').addEventListener('change', revisarRenovacion);
+            document.getElementById('campoFechaVencimiento').addEventListener('change', revisarRenovacion);
+
+            // Al abrir el modal de edición, aplicar el límite del plan actual
+            if (plan.value) actualizarPrecioPlan(plan);
+        });
+
         function prepararModalNuevo() {
             document.getElementById('tituloModalServicio').textContent = 'Nuevo Servicio';
             document.getElementById('textoBotonGuardar').textContent = 'Guardar servicio';
-
             document.getElementById('inputAccion').value = 'guardar';
 
-            document.getElementById('formServicio').reset();
-
+            // Quitar el id del servicio que se estaba editando
             const inputId = document.getElementById('inputServicioId');
             if (inputId) inputId.remove();
 
-            document.getElementById('campoFechaInicio').value = new Date().toISOString().slice(0, 10);
+            // Si la página se abrió con ?editar=ID, quitarlo de la URL
+            const url = new URL(window.location);
+            if (url.searchParams.has('editar')) {
+                url.searchParams.delete('editar');
+                window.history.replaceState({}, '', url);
+            }
+
+            // OJO: form.reset() NO sirve aquí, porque vuelve a los valores que PHP
+            // dejó escritos al cargar la página (los del servicio en edición).
+            // Se limpia campo por campo.
+            const fmt = function (d) {
+                return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            };
+            const hoy = new Date();
+            const venc = new Date(hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate());
+
+            document.getElementById('campoPlan').value = '';
+            document.getElementById('campoCliente').value = '';
+            document.getElementById('campoEstado').value = 'Activo';
+            document.getElementById('campoFechaInicio').value = fmt(hoy);
+            document.getElementById('campoFechaVencimiento').value = fmt(venc);
+            document.getElementById('campoMetodoPago').value = '';
+
+            const cancelo = document.getElementById('campoCancelo');
+            cancelo.value = '0.00';
+            cancelo.removeAttribute('max');
+
+            const hint = document.getElementById('hintPrecioPlan');
+            if (hint) { hint.textContent = ''; hint.style.display = 'none'; }
         }
 
         function abrirModal() {
@@ -988,12 +1146,45 @@ if (isset($_GET['ver'])) {
 
         const CAJERO_ACTUAL = <?php echo json_encode($_SESSION['usuario']); ?>;
 
-        function imprimirTicket(servicio) {
-            const monto = parseFloat(servicio.cancelo || 0);
+        let facturando = false;
 
-            document.getElementById('tFecha').textContent = new Date().toLocaleDateString('es-DO');
+        // Primero se guarda la factura en la BD (facturas + factura_detalle) y con
+        // el número que devuelve el servidor se genera el PDF.
+        function imprimirTicket(servicio) {
+            if (facturando) return;
+            facturando = true;
+
+            const datos = new FormData();
+            datos.append('accion', 'facturar');
+            datos.append('id', servicio.id);
+
+            fetch('../../procesos/procesar_servicio.php', {
+                method: 'POST',
+                body: datos,
+                credentials: 'same-origin'
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (resp) {
+                if (!resp.ok) {
+                    facturando = false;
+                    mostrarAlerta(resp.mensaje || 'No se pudo generar la factura', 'error');
+                    return;
+                }
+                generarPdfFactura(servicio, resp);
+            })
+            .catch(function () {
+                facturando = false;
+                mostrarAlerta('No se pudo generar la factura. Intenta de nuevo', 'error');
+            });
+        }
+
+        function generarPdfFactura(servicio, factura) {
+            const monto = parseFloat(factura.monto || 0);
+            const fecha = new Date(String(factura.fecha_emision).replace(' ', 'T'));
+
+            document.getElementById('tFecha').textContent = fecha.toLocaleDateString('es-DO');
             document.getElementById('tCajero').textContent = CAJERO_ACTUAL;
-            document.getElementById('tTicketNro').textContent = servicio.id || '';
+            document.getElementById('tTicketNro').textContent = factura.numero || '';
 
             document.getElementById('tCliente').textContent = (servicio.nombre_cliente || '').toUpperCase();
             document.getElementById('tTelefonoCliente').textContent = servicio.telefono_cliente || '—';
@@ -1008,11 +1199,9 @@ if (isset($_GET['ver'])) {
             const ticket = document.getElementById('areaTicket');
             ticket.style.display = 'block';
 
-            const nombreArchivo = 'ticket_servicio_' + (servicio.id || 'x') + '.pdf';
-
             const opciones = {
                 margin: 0,
-                filename: nombreArchivo,
+                filename: 'factura_' + (factura.numero || servicio.id) + '.pdf',
                 image: { type: 'jpeg', quality: 0.98 },
                 html2canvas: { scale: 2, useCORS: true },
                 jsPDF: { unit: 'mm', format: [80, 200], orientation: 'portrait' }
@@ -1020,9 +1209,11 @@ if (isset($_GET['ver'])) {
 
             html2pdf().set(opciones).from(ticket).save().then(function () {
                 ticket.style.display = 'none';
+                facturando = false;
             }).catch(function () {
                 ticket.style.display = 'none';
-                mostrarAlerta('No se pudo generar el PDF del ticket. Intenta de nuevo', 'error');
+                facturando = false;
+                mostrarAlerta('La factura se guardó, pero no se pudo generar el PDF. Intenta imprimirla de nuevo', 'error');
             });
         }
 

@@ -21,25 +21,28 @@ $buscar_sql = '';
 if ($buscar !== '') {
     $b = mysqli_real_escape_string($conexion, "%$buscar%");
     switch ($filtro_campo) {
-        case 'Cedula': $buscar_sql = " AND c.cedula LIKE '$b'"; break;
+        case 'Cedula': $buscar_sql = " AND pe.cedula LIKE '$b'"; break;
         case 'Plan':   $buscar_sql = " AND p.nombre LIKE '$b'"; break;
-        default:       $buscar_sql = " AND (c.nombre LIKE '$b' OR c.apellido LIKE '$b')"; break;
+        default:       $buscar_sql = " AND (pe.nombre LIKE '$b' OR pe.nombre_dos LIKE '$b' OR pe.apellido_p LIKE '$b' OR pe.apellido_m LIKE '$b')"; break;
     }
 }
 
 // ── CONSULTA DE DATOS ──
-$sql = "SELECT c.nombre, c.apellido, c.celular, c.cedula,
+$sql = "SELECT CONCAT_WS(' ', pe.nombre, pe.nombre_dos) AS nombre,
+               CONCAT_WS(' ', pe.apellido_p, pe.apellido_m) AS apellido,
+               c.celular, pe.cedula,
                p.nombre AS plan,
                cxc.monto_total, cxc.monto_pagado, cxc.saldo_pendiente,
                COALESCE(NULLIF(cxc.estado,''),'Pendiente') AS estado,
                COALESCE(cxc.fecha_limite, cxc.periodo_fin) AS fecha_limite
         FROM cuentas_por_cobrar cxc
-        INNER JOIN clientes c ON cxc.id_cliente = c.id
-        INNER JOIN planes   p ON cxc.id_plan    = p.id
+        INNER JOIN clientes c ON cxc.id_cliente = c.id_cliente
+        INNER JOIN persona  pe ON c.id_persona = pe.id_persona
+        INNER JOIN planes   p ON cxc.id_plan    = p.id_plan
         WHERE COALESCE(NULLIF(cxc.estado,''),'Pendiente') IN ('Pendiente','Parcial','Vencida')
           AND cxc.saldo_pendiente > 0
           $buscar_sql
-        ORDER BY cxc.saldo_pendiente DESC, c.apellido ASC";
+        ORDER BY cxc.saldo_pendiente DESC, pe.apellido_p ASC";
 
 $res = mysqli_query($conexion, $sql);
 $rows = $res ? mysqli_fetch_all($res, MYSQLI_ASSOC) : [];
@@ -129,7 +132,7 @@ foreach ($rows as $r) {
         .info-tabla td.val { width: 30%; font-weight: bold; }
 
         .tabla-datos thead tr {
-            background-color: #00bcd4 !important;
+            background-color: #e63946 !important;
         }
 
         .tabla-datos th {
@@ -170,7 +173,7 @@ foreach ($rows as $r) {
         .resumen-tabla td.val { font-weight: bold; text-align: center; width: 50%; }
 
         .pdf-footer-line {
-            border-top: 1px solid #00bcd4;
+            border-top: 1px solid #e63946;
             margin-top: 25px;
             margin-bottom: 8px;
         }
@@ -208,11 +211,11 @@ foreach ($rows as $r) {
     <!-- ENCABEZADO -->
     <div class="pdf-header">
         <svg class="pdf-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M14 18H54L48 38H20L14 18Z" stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M8 10H14L20 38H48" stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="22" cy="48" r="4" fill="#00bcd4"/>
-            <circle cx="44" cy="48" r="4" fill="#00bcd4"/>
-            <path d="M30 24L34 20M34 20L38 24M34 20V32" stroke="#00bcd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M14 18H54L48 38H20L14 18Z" stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M8 10H14L20 38H48" stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="22" cy="48" r="4" fill="#e63946"/>
+            <circle cx="44" cy="48" r="4" fill="#e63946"/>
+            <path d="M30 24L34 20M34 20L38 24M34 20V32" stroke="#e63946" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div class="pdf-titulo">REPORTE DE BALANCE PENDIENTE</div>
     </div>

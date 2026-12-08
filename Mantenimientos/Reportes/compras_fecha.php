@@ -17,7 +17,7 @@ $hasta = mysqli_real_escape_string($conexion, $fecha_hasta);
 // ── CONTAR TOTAL DE REGISTROS ──
 $sql_count = "SELECT COUNT(*) AS total
               FROM compras c
-              WHERE DATE(c.fecha) BETWEEN '$desde' AND '$hasta'";
+              WHERE c.fecha BETWEEN '$desde' AND '$hasta'";
 $res_count = mysqli_query($conexion, $sql_count);
 if (!$res_count) die('<pre style="color:red;padding:20px;">Error SQL count: ' . mysqli_error($conexion) . '</pre>');
 $row_count        = mysqli_fetch_assoc($res_count);
@@ -30,14 +30,14 @@ if ($pagina > $total_paginas) $pagina = $total_paginas;
 $offset = ($pagina - 1) * $por_pagina;
 
 // ── CONSULTA PRINCIPAL PAGINADA ──
-$sql = "SELECT c.id, c.fecha, c.total, c.estado,
+$sql = "SELECT c.id_compra AS id, c.fecha, c.total, c.estado,
                pr.nombre_empresa AS proveedor,
-               COUNT(dc.id) AS cant_productos
+               COUNT(dc.id_compra_detalle) AS cant_productos
         FROM compras c
-        LEFT JOIN proveedores    pr ON c.id_proveedor = pr.id
-        LEFT JOIN compra_detalle dc ON dc.id_compra   = c.id
-        WHERE DATE(c.fecha) BETWEEN '$desde' AND '$hasta'
-        GROUP BY c.id, c.fecha, c.total, c.estado, pr.nombre_empresa
+        LEFT JOIN proveedores    pr ON c.id_proveedor = pr.id_proveedor
+        LEFT JOIN compra_detalle dc ON dc.id_compra   = c.id_compra
+        WHERE c.fecha BETWEEN '$desde' AND '$hasta'
+        GROUP BY c.id_compra, c.fecha, c.total, c.estado, pr.nombre_empresa
         ORDER BY c.fecha DESC
         LIMIT $offset, $por_pagina";
 
@@ -49,16 +49,16 @@ $rows = mysqli_fetch_all($res, MYSQLI_ASSOC);
 $sql_kpi = "SELECT SUM(c.total)                                                         AS total_gral,
                    COUNT(*)                                                              AS total_ord,
                    SUM(CASE WHEN c.estado = 'Aceptado'    THEN 1 ELSE 0 END)             AS pagadas,
-                   SUM(CASE WHEN c.estado != 'Aceptado'   THEN 1 ELSE 0 END)             AS pendientes
+                   SUM(CASE WHEN c.estado = 'Anulado'     THEN 1 ELSE 0 END)             AS anuladas
             FROM compras c
-            WHERE DATE(c.fecha) BETWEEN '$desde' AND '$hasta'";
+            WHERE c.fecha BETWEEN '$desde' AND '$hasta'";
 $res_kpi  = mysqli_query($conexion, $sql_kpi);
 if (!$res_kpi) die('<pre style="color:red;padding:20px;">Error SQL kpi: ' . mysqli_error($conexion) . '</pre>');
 $kpi      = mysqli_fetch_assoc($res_kpi);
 $total_monto    = floatval($kpi['total_gral']   ?? 0);
 $total_ordenes  = (int)($kpi['total_ord']       ?? 0);
 $total_pagadas  = (int)($kpi['pagadas']         ?? 0);
-$total_pend     = (int)($kpi['pendientes']      ?? 0);
+$total_anul    = (int)($kpi['anuladas']      ?? 0);
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -207,6 +207,7 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
         .kpi-card.verde  { border-left-color: #28a745; }
         .kpi-card.naranja{ border-left-color: #f39c12; }
         .kpi-card.azul   { border-left-color: #2f6fed; }
+        .kpi-card.rojo   { border-left-color: #e63946; }
 
         .kpi-etq {
             font-size: 12px;
@@ -224,6 +225,7 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
         .kpi-card.verde  .kpi-val { color: #28a745; }
         .kpi-card.naranja .kpi-val{ color: #f39c12; }
         .kpi-card.azul   .kpi-val { color: #2f6fed; }
+        .kpi-card.rojo   .kpi-val { color: #e63946; }
 
         /* ── TABLA CARD ── */
         .tabla-card {
@@ -265,7 +267,7 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
         }
 
         .rep-tabla-ref thead tr {
-            background: #00bcd4;
+            background: #e63946;
         }
 
         .rep-tabla-ref th {
@@ -284,7 +286,7 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
             color: #333;
         }
 
-        .rep-tabla-ref tbody tr:hover { background: #f0fdff; }
+        .rep-tabla-ref tbody tr:hover { background: #fff5f5; }
 
         .badge {
             display: inline-block;
@@ -350,15 +352,15 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
         }
 
         .paginacion-botones .btn-pag.activo {
-            background: #00bcd4 !important;
+            background: #e63946 !important;
             color: #fff !important;
-            border-color: #00bcd4 !important;
+            border-color: #e63946 !important;
         }
 
         .paginacion-botones .btn-pag:hover:not(.deshabilitado):not(.activo) {
-            background: #e0f7fa !important;
-            border-color: #00bcd4 !important;
-            color: #00838f !important;
+            background: #fdecea !important;
+            border-color: #e63946 !important;
+            color: #c62828 !important;
         }
 
         .paginacion-botones .btn-pag.deshabilitado {
@@ -423,12 +425,12 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
                 <span class="kpi-val"><?php echo $total_ordenes; ?></span>
             </div>
             <div class="kpi-card verde">
-                <span class="kpi-etq">✅ Pagadas</span>
+                <span class="kpi-etq">✅ Aceptadas</span>
                 <span class="kpi-val"><?php echo $total_pagadas; ?></span>
             </div>
-            <div class="kpi-card naranja">
-                <span class="kpi-etq">⏳ Pendientes</span>
-                <span class="kpi-val"><?php echo $total_pend; ?></span>
+            <div class="kpi-card rojo">
+                <span class="kpi-etq">🚫 Anuladas</span>
+                <span class="kpi-val"><?php echo $total_anul; ?></span>
             </div>
         </div>
 
@@ -463,7 +465,7 @@ $total_pend     = (int)($kpi['pendientes']      ?? 0);
                             </tr>
                         <?php else: foreach ($rows as $i => $r):
                             $pagada = $r['estado'] === 'Aceptado';
-                            $badge  = $pagada ? 'badge-verde' : 'badge-naranja';
+                            $badge  = $pagada ? 'badge-verde' : 'badge-rojo';
                         ?>
                         <tr>
                             <td style="color:#aaa;font-size:12px;"><?php echo $offset + $i + 1; ?></td>

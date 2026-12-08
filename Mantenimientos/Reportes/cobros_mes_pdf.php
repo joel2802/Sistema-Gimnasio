@@ -57,7 +57,7 @@ $params_valores = [$mes_filtro, $anio_filtro];
 
 if ($busqueda !== '') {
     $like = '%' . $busqueda . '%';
-    $where_busqueda = " AND (CONCAT(c.nombre,' ',c.apellido) LIKE ? OR c.celular LIKE ? OR p.nombre LIKE ?)";
+    $where_busqueda = " AND (CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) LIKE ? OR c.celular LIKE ? OR p.nombre LIKE ?)";
     $params_tipos  .= 'sss';
     $params_valores[] = $like;
     $params_valores[] = $like;
@@ -66,14 +66,15 @@ if ($busqueda !== '') {
 
 $stmt_det = mysqli_prepare($conexion,
     "SELECT co.*, p.nombre AS nombre_plan,
-            CONCAT(c.nombre,' ',c.apellido) AS nombre_cliente,
+            CONCAT_WS(' ', pe.nombre, pe.nombre_dos, pe.apellido_p, pe.apellido_m) AS nombre_cliente,
             c.celular AS telefono_cliente
      FROM cobros co
-     INNER JOIN planes   p ON co.id_plan    = p.id
-     INNER JOIN clientes c ON co.id_cliente = c.id
+     INNER JOIN planes   p ON co.id_plan    = p.id_plan
+     INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+     INNER JOIN persona  pe ON c.id_persona = pe.id_persona
      WHERE MONTH(co.fecha_cobro) = ? AND YEAR(co.fecha_cobro) = ?
      $where_busqueda
-     ORDER BY co.fecha_cobro ASC, co.id ASC");
+     ORDER BY co.fecha_cobro ASC, co.id_cobro ASC");
 mysqli_stmt_bind_param($stmt_det, $params_tipos, ...$params_valores);
 mysqli_stmt_execute($stmt_det);
 $cobros_detalle = mysqli_fetch_all(mysqli_stmt_get_result($stmt_det), MYSQLI_ASSOC);
@@ -82,7 +83,7 @@ mysqli_stmt_close($stmt_det);
 // Ranking por plan
 $stmt_planes = mysqli_prepare($conexion,
     "SELECT p.nombre AS nombre_plan, COUNT(*) AS cantidad, SUM(co.monto) AS total
-     FROM cobros co INNER JOIN planes p ON co.id_plan = p.id
+     FROM cobros co INNER JOIN planes p ON co.id_plan = p.id_plan
      WHERE MONTH(co.fecha_cobro) = ? AND YEAR(co.fecha_cobro) = ?
      GROUP BY co.id_plan, p.nombre ORDER BY total DESC");
 mysqli_stmt_bind_param($stmt_planes, "ii", $mes_filtro, $anio_filtro);
@@ -114,7 +115,7 @@ $etiqueta_mes = $meses_nombres[$mes_filtro] . ' ' . $anio_filtro;
             display: flex;
             align-items: flex-start;
             justify-content: space-between;
-            border-bottom: 3px solid #17a2b8;
+            border-bottom: 3px solid #e63946;
             padding-bottom: 14px;
             margin-bottom: 20px;
         }
@@ -138,7 +139,7 @@ $etiqueta_mes = $meses_nombres[$mes_filtro] . ' ' . $anio_filtro;
 
         .pdf-header-titulo h1 {
             font-size: 18px;
-            color: #17a2b8;
+            color: #e63946;
             font-weight: 900;
         }
 
@@ -176,8 +177,8 @@ $etiqueta_mes = $meses_nombres[$mes_filtro] . ' ' . $anio_filtro;
             font-weight: 900;
         }
 
-        .pdf-card.azul  { border-left-color: #17a2b8; background: #e8f8fb; }
-        .pdf-card.azul .valor { color: #17a2b8; }
+        .pdf-card.azul  { border-left-color: #e63946; background: #fdecea; }
+        .pdf-card.azul .valor { color: #e63946; }
         .pdf-card.verde { border-left-color: #28a745; background: #e8f5ec; }
         .pdf-card.verde .valor { color: #28a745; }
         .pdf-card.ambar { border-left-color: #f4a800; background: #fff8e1; }
@@ -234,8 +235,8 @@ $etiqueta_mes = $meses_nombres[$mes_filtro] . ' ' . $anio_filtro;
         .rf-nombre   { flex: 1; font-weight: 700; }
         .rf-cantidad { color: #888; min-width: 65px; }
         .rf-barra    { flex: 2; height: 6px; background: #e8edf8; border-radius: 3px; overflow: hidden; }
-        .rf-relleno  { height: 100%; background: #17a2b8; border-radius: 3px; }
-        .rf-total    { font-weight: 900; color: #17a2b8; min-width: 110px; text-align: right; }
+        .rf-relleno  { height: 100%; background: #e63946; border-radius: 3px; }
+        .rf-total    { font-weight: 900; color: #e63946; min-width: 110px; text-align: right; }
 
         /* ── TABLA ── */
         .pdf-tabla-titulo {
@@ -251,7 +252,7 @@ $etiqueta_mes = $meses_nombres[$mes_filtro] . ' ' . $anio_filtro;
             font-size: 12px;
         }
 
-        .pdf-tabla thead tr { background: #17a2b8; color: #fff; }
+        .pdf-tabla thead tr { background: #e63946; color: #fff; }
 
         .pdf-tabla thead th {
             padding: 9px 10px;

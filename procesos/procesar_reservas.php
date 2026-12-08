@@ -30,7 +30,7 @@ function contar_ocupados(mysqli $con, int $horario_id, string $fecha, int $exclu
         "SELECT COUNT(*) AS n FROM reservas_clases
          WHERE horario_id = ? AND fecha_reserva = ?
            AND estado IN ('Pendiente','Confirmada','Asistio')
-           AND id <> ?");
+           AND id_reserva_clase <> ?");
     mysqli_stmt_bind_param($st, 'isi', $horario_id, $fecha, $excluir);
     mysqli_stmt_execute($st);
     return (int) mysqli_fetch_assoc(mysqli_stmt_get_result($st))['n'];
@@ -38,7 +38,7 @@ function contar_ocupados(mysqli $con, int $horario_id, string $fecha, int $exclu
 
 /** Lee los cupos_disponibles de un horario. */
 function cupos_del_horario(mysqli $con, int $horario_id): int {
-    $st = mysqli_prepare($con, "SELECT cupos_disponibles FROM horarios_clases WHERE id = ?");
+    $st = mysqli_prepare($con, "SELECT cupos_disponibles FROM horarios_clases WHERE id_horario_clase = ?");
     mysqli_stmt_bind_param($st, 'i', $horario_id);
     mysqli_stmt_execute($st);
     $row = mysqli_fetch_assoc(mysqli_stmt_get_result($st));
@@ -69,11 +69,11 @@ if ($accion === 'guardar') {
     }
 
     // Cliente activo
-    $st_cli = mysqli_prepare($conexion, "SELECT estado FROM clientes WHERE id = ?");
+    $st_cli = mysqli_prepare($conexion, "SELECT estado FROM clientes WHERE id_cliente = ?");
     mysqli_stmt_bind_param($st_cli, 'i', $cliente_id);
     mysqli_stmt_execute($st_cli);
     $cli_row = mysqli_fetch_assoc(mysqli_stmt_get_result($st_cli));
-    if (!$cli_row || $cli_row['estado'] !== 'Activo') {
+    if (!$cli_row || strcasecmp($cli_row['estado'], 'activo') !== 0) {
         header("Location: $redir?error=cliente_inactivo");
         exit();
     }
@@ -88,7 +88,7 @@ if ($accion === 'guardar') {
 
     // Reserva duplicada
     $st_dup = mysqli_prepare($conexion,
-        "SELECT id FROM reservas_clases
+        "SELECT id_reserva_clase FROM reservas_clases
          WHERE cliente_id = ? AND horario_id = ? AND fecha_reserva = ?
            AND estado IN ('Pendiente','Confirmada')");
     mysqli_stmt_bind_param($st_dup, 'iis', $cliente_id, $horario_id, $fecha_reserva);
@@ -149,9 +149,9 @@ if ($accion === 'actualizar') {
     // Duplicado (excluye la propia reserva)
     if (in_array($estado, ['Pendiente','Confirmada'])) {
         $st_dup = mysqli_prepare($conexion,
-            "SELECT id FROM reservas_clases
+            "SELECT id_reserva_clase FROM reservas_clases
              WHERE cliente_id = ? AND horario_id = ? AND fecha_reserva = ?
-               AND estado IN ('Pendiente','Confirmada') AND id <> ?");
+               AND estado IN ('Pendiente','Confirmada') AND id_reserva_clase <> ?");
         mysqli_stmt_bind_param($st_dup, 'iisi', $cliente_id, $horario_id, $fecha_reserva, $id);
         mysqli_stmt_execute($st_dup);
         if (mysqli_fetch_assoc(mysqli_stmt_get_result($st_dup))) {
@@ -170,7 +170,7 @@ if ($accion === 'actualizar') {
              fecha_reserva = ?,
              estado        = ?,
              observaciones = ?
-         WHERE id = ?");
+         WHERE id_reserva_clase = ?");
     mysqli_stmt_bind_param($st_upd, 'iisssi',
         $cliente_id, $horario_id, $fecha_reserva, $estado, $observaciones, $id);
 
@@ -202,7 +202,7 @@ if ($accion === 'cambiar_estado') {
     if (in_array($nuevo_estado, ['Pendiente','Confirmada','Asistio'])) {
         // Obtener horario y fecha de esta reserva
         $st_r = mysqli_prepare($conexion,
-            "SELECT horario_id, fecha_reserva FROM reservas_clases WHERE id = ?");
+            "SELECT horario_id, fecha_reserva FROM reservas_clases WHERE id_reserva_clase = ?");
         mysqli_stmt_bind_param($st_r, 'i', $id);
         mysqli_stmt_execute($st_r);
         $row_r = mysqli_fetch_assoc(mysqli_stmt_get_result($st_r));
@@ -219,7 +219,7 @@ if ($accion === 'cambiar_estado') {
     }
 
     $st_upd = mysqli_prepare($conexion,
-        "UPDATE reservas_clases SET estado = ? WHERE id = ?");
+        "UPDATE reservas_clases SET estado = ? WHERE id_reserva_clase = ?");
     mysqli_stmt_bind_param($st_upd, 'si', $nuevo_estado, $id);
 
     if (mysqli_stmt_execute($st_upd)) {

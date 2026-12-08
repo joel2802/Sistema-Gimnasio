@@ -31,7 +31,7 @@ if ($accion === 'cambiar_estado') {
         exit();
     }
 
-    $sql = "UPDATE productos SET estado = ? WHERE id = ?";
+    $sql = "UPDATE productos SET estado = ? WHERE id_producto = ?";
     $stmt = mysqli_prepare($conexion, $sql);
     mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
 
@@ -58,7 +58,7 @@ if ($accion !== 'guardar' && $accion !== 'actualizar') {
 $id          = $accion === 'actualizar' ? (int) ($_POST['id'] ?? 0) : null;
 $codigo      = trim($_POST['codigo'] ?? '');
 $nombre      = trim($_POST['nombre'] ?? '');
-$categoria   = trim($_POST['categoria'] ?? '');
+$id_categoria = (int) ($_POST['id_categoria'] ?? 0);
 $stock       = $_POST['stock'] ?? '';
 $precio      = $_POST['precio'] ?? '';
 $vencimiento = trim($_POST['vencimiento'] ?? '');
@@ -67,7 +67,7 @@ $estado      = $_POST['estado'] ?? 'Activo';
 $sufijo_editar = ($accion === 'actualizar') ? "&editar=$id" : '';
 
 // Validación básica (vencimiento es opcional, no se exige)
-if ($codigo === '' || $nombre === '' || $categoria === '' || $stock === '' || $precio === '') {
+if ($codigo === '' || $nombre === '' || $id_categoria <= 0 || $stock === '' || $precio === '') {
     header("Location: $redirigir?error=campos_vacios$sufijo_editar");
     exit();
 }
@@ -77,8 +77,39 @@ if ($accion === 'actualizar' && empty($id)) {
     exit();
 }
 
+// Categoría: debe existir y estar Activa (o ser la que ya tenía este producto al editarlo)
+$stmt_cat = mysqli_prepare($conexion, "SELECT estado FROM categorias WHERE id_categoria = ?");
+mysqli_stmt_bind_param($stmt_cat, "i", $id_categoria);
+mysqli_stmt_execute($stmt_cat);
+$fila_cat = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cat));
+mysqli_stmt_close($stmt_cat);
+
+if (!$fila_cat) {
+    header("Location: $redirigir?error=categoria_invalida$sufijo_editar");
+    exit();
+}
+
+if (strtolower(trim((string) $fila_cat['estado'])) !== 'activo') {
+    $categoria_ya_asignada = false;
+
+    if ($accion === 'actualizar') {
+        $stmt_prod = mysqli_prepare($conexion, "SELECT id_categoria FROM productos WHERE id_producto = ?");
+        mysqli_stmt_bind_param($stmt_prod, "i", $id);
+        mysqli_stmt_execute($stmt_prod);
+        $fila_prod = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_prod));
+        mysqli_stmt_close($stmt_prod);
+
+        $categoria_ya_asignada = $fila_prod && (int) $fila_prod['id_categoria'] === $id_categoria;
+    }
+
+    if (!$categoria_ya_asignada) {
+        header("Location: $redirigir?error=categoria_invalida$sufijo_editar");
+        exit();
+    }
+}
+
 // Código: no puede repetirse en otro producto
-$sql_dup = "SELECT id FROM productos WHERE codigo = ?" . ($accion === 'actualizar' ? " AND id != ?" : "");
+$sql_dup = "SELECT id_producto FROM productos WHERE codigo = ?" . ($accion === 'actualizar' ? " AND id_producto != ?" : "");
 $stmt_dup = mysqli_prepare($conexion, $sql_dup);
 if ($accion === 'actualizar') {
     mysqli_stmt_bind_param($stmt_dup, "si", $codigo, $id);
@@ -135,6 +166,9 @@ if ($accion === 'actualizar') {
     $nombre_foto = null;
 }
 
+$nombre_foto_nueva      = null;
+$foto_anterior_a_borrar = null;
+
 if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
 
     $tipos_permitidos = ['image/jpeg', 'image/png', 'image/webp'];
@@ -159,9 +193,8 @@ if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
         exit();
     }
 
-    if ($accion === 'actualizar' && $nombre_foto && file_exists('../recursos/imagenes/productos/' . $nombre_foto)) {
-        unlink('../recursos/imagenes/productos/' . $nombre_foto);
-    }
+    // La foto anterior se borra DESPUÉS de guardar con éxito (más abajo)
+    $foto_anterior_a_borrar = ($accion === 'actualizar') ? $nombre_foto : null;
 
     $nombre_foto = $nombre_foto_nueva;
 }
@@ -171,27 +204,42 @@ if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
 // ============================================
 if ($accion === 'guardar') {
 
-    $sql = "INSERT INTO productos (codigo, nombre, categoria, stock, precio, vencimiento, estado, foto)
+    $sql = "INSERT INTO productos (codigo, nombre, id_categoria, stock, precio, vencimiento, estado, foto)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
     $stmt = mysqli_prepare($conexion, $sql);
-    mysqli_stmt_bind_param($stmt, "sssidsss", $codigo, $nombre, $categoria, $stock, $precio, $vencimiento_sql, $estado, $nombre_foto);
+    mysqli_stmt_bind_param($stmt, "ssiidsss", $codigo, $nombre, $id_categoria, $stock, $precio, $vencimiento_sql, $estado, $nombre_foto);
 
     $mensaje_exito = 'exito=1';
 
 } else {
 
     $sql = "UPDATE productos
-            SET codigo = ?, nombre = ?, categoria = ?, stock = ?, precio = ?, vencimiento = ?, estado = ?, foto = ?
-            WHERE id = ?";
+            SET codigo = ?, nombre = ?, id_categoria = ?, stock = ?, precio = ?, vencimiento = ?, estado = ?, foto = ?
+            WHERE id_producto = ?";
     $stmt = mysqli_prepare($conexion, $sql);
-    mysqli_stmt_bind_param($stmt, "sssidsssi", $codigo, $nombre, $categoria, $stock, $precio, $vencimiento_sql, $estado, $nombre_foto, $id);
+    mysqli_stmt_bind_param($stmt, "ssiidsssi", $codigo, $nombre, $id_categoria, $stock, $precio, $vencimiento_sql, $estado, $nombre_foto, $id);
 
     $mensaje_exito = 'exito=actualizado';
 }
 
-if (mysqli_stmt_execute($stmt)) {
+$guardado = false;
+try {
+    $guardado = mysqli_stmt_execute($stmt);
+} catch (mysqli_sql_exception $e) {
+    $guardado = false; // p. ej. código duplicado (UNIQUE)
+}
+
+if ($guardado) {
+    // Ahora sí: borrar la foto anterior para no acumular archivos huérfanos
+    if ($foto_anterior_a_borrar && file_exists('../recursos/imagenes/productos/' . $foto_anterior_a_borrar)) {
+        unlink('../recursos/imagenes/productos/' . $foto_anterior_a_borrar);
+    }
     header("Location: $redirigir?$mensaje_exito");
 } else {
+    // No dejar la foto nueva si no se guardó
+    if ($nombre_foto_nueva && file_exists('../recursos/imagenes/productos/' . $nombre_foto_nueva)) {
+        unlink('../recursos/imagenes/productos/' . $nombre_foto_nueva);
+    }
     header("Location: $redirigir?error=guardar$sufijo_editar");
 }
 

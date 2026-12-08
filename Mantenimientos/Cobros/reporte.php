@@ -41,7 +41,7 @@ $sql_resumen = "SELECT
                     COALESCE(SUM(CASE WHEN metodo_pago = 'Transferencia' THEN monto ELSE 0 END), 0) AS total_transferencia,
                     COUNT(DISTINCT id_cliente)                 AS clientes_unicos
                 FROM cobros
-                WHERE MONTH(fecha_cobro) = ? AND YEAR(fecha_cobro) = ?";
+                WHERE estado = 'Aceptado' AND MONTH(fecha_cobro) = ? AND YEAR(fecha_cobro) = ?";
 $stmt_res = mysqli_prepare($conexion, $sql_resumen);
 mysqli_stmt_bind_param($stmt_res, "ii", $mes_filtro, $anio_filtro);
 mysqli_stmt_execute($stmt_res);
@@ -53,7 +53,7 @@ mysqli_stmt_close($stmt_res);
 // ============================================
 $sql_dias = "SELECT DAY(fecha_cobro) AS dia, COUNT(*) AS cantidad, SUM(monto) AS total
              FROM cobros
-             WHERE MONTH(fecha_cobro) = ? AND YEAR(fecha_cobro) = ?
+             WHERE estado = 'Aceptado' AND MONTH(fecha_cobro) = ? AND YEAR(fecha_cobro) = ?
              GROUP BY DAY(fecha_cobro)
              ORDER BY dia ASC";
 $stmt_dias = mysqli_prepare($conexion, $sql_dias);
@@ -62,7 +62,7 @@ mysqli_stmt_execute($stmt_dias);
 $res_dias = mysqli_stmt_get_result($stmt_dias);
 
 $datos_dias = [];
-$dias_en_mes = cal_days_in_month(CAL_GREGORIAN, $mes_filtro, $anio_filtro);
+$dias_en_mes = (int) date('t', mktime(0, 0, 0, $mes_filtro, 1, $anio_filtro));
 for ($d = 1; $d <= $dias_en_mes; $d++) {
     $datos_dias[$d] = ['dia' => $d, 'cantidad' => 0, 'total' => 0];
 }
@@ -78,8 +78,8 @@ $sql_planes = "SELECT p.nombre AS nombre_plan,
                       COUNT(*) AS cantidad,
                       SUM(co.monto) AS total
                FROM cobros co
-               INNER JOIN planes p ON co.id_plan = p.id
-               WHERE MONTH(co.fecha_cobro) = ? AND YEAR(co.fecha_cobro) = ?
+               INNER JOIN planes p ON co.id_plan = p.id_plan
+               WHERE co.estado = 'Aceptado' AND MONTH(co.fecha_cobro) = ? AND YEAR(co.fecha_cobro) = ?
                GROUP BY co.id_plan, p.nombre
                ORDER BY total DESC";
 $stmt_planes = mysqli_prepare($conexion, $sql_planes);
@@ -97,12 +97,13 @@ mysqli_stmt_close($stmt_planes);
 // ============================================
 $sql_det = "SELECT co.*,
                    p.nombre AS nombre_plan,
-                   CONCAT(c.nombre, ' ', c.apellido) AS nombre_cliente
+                   CONCAT_WS(' ', pe.nombre, pe.apellido_p, pe.apellido_m) AS nombre_cliente
             FROM cobros co
-            INNER JOIN planes p ON co.id_plan = p.id
-            INNER JOIN clientes c ON co.id_cliente = c.id
-            WHERE MONTH(co.fecha_cobro) = ? AND YEAR(co.fecha_cobro) = ?
-            ORDER BY co.fecha_cobro DESC, co.id DESC";
+            INNER JOIN planes p ON co.id_plan = p.id_plan
+            INNER JOIN clientes c ON co.id_cliente = c.id_cliente
+            INNER JOIN persona pe ON c.id_persona = pe.id_persona
+            WHERE co.estado = 'Aceptado' AND MONTH(co.fecha_cobro) = ? AND YEAR(co.fecha_cobro) = ?
+            ORDER BY co.fecha_cobro DESC, co.id_cobro DESC";
 $stmt_det = mysqli_prepare($conexion, $sql_det);
 mysqli_stmt_bind_param($stmt_det, "ii", $mes_filtro, $anio_filtro);
 mysqli_stmt_execute($stmt_det);
@@ -114,7 +115,7 @@ while ($fila = mysqli_fetch_assoc($res_det)) {
 mysqli_stmt_close($stmt_det);
 
 // Años disponibles para el filtro (desde el primer cobro registrado)
-$sql_anios = "SELECT DISTINCT YEAR(fecha_cobro) AS anio FROM cobros ORDER BY anio DESC";
+$sql_anios = "SELECT DISTINCT YEAR(fecha_cobro) AS anio FROM cobros WHERE estado = 'Aceptado' ORDER BY anio DESC";
 $res_anios = mysqli_query($conexion, $sql_anios);
 $anios_disponibles = [];
 while ($fila = mysqli_fetch_assoc($res_anios)) {
@@ -387,7 +388,7 @@ if (empty($anios_disponibles)) {
 </head>
 <body>
 
-    <div class="layout">
+      <div class="layout">
 
         <!-- SIDEBAR -->
         <aside class="sidebar">
@@ -396,71 +397,79 @@ if (empty($anios_disponibles)) {
                 <span>MI GIMNASIO</span>
             </div>
             <ul class="menu">
-                <li><a href="../../Menu/menu.php">📊 Panel administrativo</a></li>
-                <li><a href="../Ventas/listar.php">🛒 Ventas</a></li>
-               <li><a href="../Compras/listar.php">🛍️ Compras</a></li>
-                <li><a href="../Cobros/listar.php">💳 Cobros</a></li>
-                <li><a href="../Reservas/listar.php">&#128197; Reservas de Clases</a></li>
-
+                <li><a href="../../Menu/menu.php"><i data-lucide="layout-dashboard"></i> Panel administrativo</a></li>
+                <li><a href="../Ventas/listar.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                <li><a href="../Compras/listar.php"><i data-lucide="shopping-bag"></i> Compras</a></li>
+                <li><a href="../Cobros/listar.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                <li><a href="../Reservas/listar.php"><i data-lucide="calendar-days"></i> Reservas de Clases</a></li>
+                <li><a href="../Entrenamiento/listar.php" class="activo"><i data-lucide="dumbbell"></i> Entrenamiento Personalizado</a></li>
+                <li><a href="../AccesoQR/listar.php"><i data-lucide="scan-qr-code"></i> Acceso con QR</a></li>
+                <li><a href="../MantenimientoMaquinas/listar.php"><i data-lucide="wrench"></i> Reparación de Equipos</a></li>
 
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🗂️ Mantenimientos
+                        <span class="menu-label"><i data-lucide="folder"></i> Mantenimientos</span>
                         <span class="flecha">▾</span>
                     </a>
-                    <ul class="submenu" style="display:none;">
-                        <li><a href="../Clientes/listar.php">👥 Clientes</a></li>
-                        <li><a href="../Entrenadores/listar.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../Planes/listar.php">📋 Planes</a></li>
-                        <li><a href="../Servicios/listar.php">🛠️ Servicios</a></li>
-                        <li><a href="../Usuarios/listar.php">👤 Usuarios</a></li>
-                        <li><a href="../Productos/listar.php">📦 Productos</a></li>
-                        <li><a href="../Categorias/listar.php">🏷️ Categorías</a></li>
-                        <li><a href="../Proveedores/listar.php">🚚 Proveedores</a></li>
+                    <ul class="submenu">
+                        <li><a href="../Clientes/listar.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../Entrenadores/listar.php"><i data-lucide="user-round"></i> Entrenadores</a></li>
+                        <li><a href="../Planes/listar.php"><i data-lucide="clipboard-list"></i> Planes</a></li>
+                        <li><a href="../Servicios/listar.php"><i data-lucide="wrench"></i> Servicios</a></li>
+                        <li><a href="../Usuarios/listar.php"><i data-lucide="circle-user"></i> Usuarios</a></li>
+                        <li><a href="../Productos/listar.php"><i data-lucide="package"></i> Productos</a></li>
+                        <li><a href="../Categorias/listar.php"><i data-lucide="layers"></i> Categorías</a></li>
+                        <li><a href="../Proveedores/listar.php"><i data-lucide="truck"></i> Proveedores</a></li>
+                        <li><a href="../Horarios/listar.php"><i data-lucide="clock"></i> Horarios de Clases</a></li>
+                        <li><a href="../Clases/listar.php"><i data-lucide="trophy"></i> Clases y Actividades</a></li>
+                        <li><a href="../Maquinas/listar.php"><i data-lucide="cog"></i> Máquinas</a></li>
                     </ul>
                 </li>
 
                 <!-- ✅ REPORTES -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        📈 Reportes
+                        <span class="menu-label"><i data-lucide="trending-up"></i> Reportes</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php">💰 Balance Pendiente</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/clientes.php">👥 Clientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php">💳 Cobros por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php">🛒 Ventas por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php">📦 Compras por Fecha</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php">🔴 Cargos Pendientes</a></li>
-                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php">📊 Cobros por Mes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/balance_pendiente.php"><i data-lucide="wallet"></i> Balance Pendiente</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/clientes.php"><i data-lucide="users"></i> Clientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_fecha.php"><i data-lucide="credit-card"></i> Cobros por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/ventas_fecha.php"><i data-lucide="shopping-cart"></i> Ventas por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/compras_fecha.php"><i data-lucide="package"></i> Compras por Fecha</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cargos_pendientes.php"><i data-lucide="circle-alert"></i> Cargos Pendientes</a></li>
+                        <li><a href="../../Mantenimientos/Reportes/cobros_mes.php"><i data-lucide="chart-no-axes-combined"></i> Cobros por Mes</a></li>
                     </ul>
                 </li>
 
-
-                 <!-- ✅ CONSULTAS -->
+                <!-- ✅ CONSULTAS -->
                 <li class="menu-item">
                     <a href="#" class="submenu-toggle">
-                        🔍 Consultas
+                        <span class="menu-label"><i data-lucide="search"></i> Consultas</span>
                         <span class="flecha">▾</span>
                     </a>
                     <ul class="submenu">
-                        <li><a href="../../consultas/ventas.php">🛒 Ventas</a></li>
-                        <li><a href="../../consultas/cobros.php">💳 Cobros</a></li>
-                        <li><a href="../../consultas/compras.php">📦 Compras</a></li>
-                        <li><a href="../../consultas/membresias.php">🏷️ Membresías</a></li>
-                        <li><a href="../../consultas/entrenadores.php">🏋️ Entrenadores</a></li>
-                        <li><a href="../../consultas/productos.php">📦 Productos</a></li>
-                        <li><a href="../../consultas/reservas.php">📅 Reservas</a></li>
-                        <li><a href="../../consultas/clases.php">🎯 Clases</a></li>
-                        <li><a href="../../consultas/proveedores.php">🚚 Proveedores</a></li>
+                        <li><a href="../../consultas/ventas.php"><i data-lucide="shopping-cart"></i> Ventas</a></li>
+                        <li><a href="../../consultas/cobros.php"><i data-lucide="credit-card"></i> Cobros</a></li>
+                        <li><a href="../../consultas/compras.php"><i data-lucide="package"></i> Compras</a></li>
+                        <li><a href="../../consultas/membresias.php"><i data-lucide="tag"></i> Membresías</a></li>
+                        <li><a href="../../consultas/entrenadores.php"><i data-lucide="dumbbell"></i> Entrenadores</a></li>
+                        <li><a href="../../consultas/productos.php"><i data-lucide="store"></i> Productos</a></li>
+                        <li><a href="../../consultas/reservas.php"><i data-lucide="calendar-days"></i> Reservas</a></li>
+                        <li><a href="../../consultas/clases.php"><i data-lucide="trophy"></i> Clases</a></li>
+                        <li><a href="../../consultas/proveedores.php"><i data-lucide="truck"></i> Proveedores</a></li>
                     </ul>
                 </li>
 
-                <li><a href="../../login/login.php">🚪 Cerrar sesión</a></li>
+                <li><a href="../../login/login.php"><i data-lucide="log-out"></i> Cerrar sesión</a></li>
             </ul>
         </aside>
+
+<!-- Iconos (librería local, funciona sin internet) -->
+<script src="../../recursos/scripts/lucide.min.js"></script>
+<script>lucide.createIcons();</script>
 
         <!-- CONTENIDO -->
         <main class="contenido">
@@ -722,6 +731,12 @@ if (empty($anios_disponibles)) {
     const DET_POR_PAG    = 10;
     let detPagina        = 1;
 
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
+
     function renderDetalle(pagina) {
         detPagina = pagina;
         var total     = COBROS_DETALLE.length;
@@ -737,23 +752,23 @@ if (empty($anios_disponibles)) {
             tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:18px;color:#888;">No hay cobros registrados.</td></tr>';
         } else {
             tbody.innerHTML = slice.map(function(co) {
-                var monto   = parseFloat(co.monto || 0).toFixed(2);
+                var monto   = parseFloat(co.monto || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                 var periodo = (co.periodo_inicio || '') + ' → ' + (co.periodo_fin || '');
                 return '<tr>' +
-                    '<td>' + co.fecha_cobro + '</td>' +
-                    '<td>' + co.nombre_cliente + '</td>' +
-                    '<td><span class="badge-plan">' + co.nombre_plan.toUpperCase() + '</span></td>' +
-                    '<td>' + periodo + '</td>' +
-                    '<td>' + co.metodo_pago + '</td>' +
+                    '<td>' + esc(co.fecha_cobro) + '</td>' +
+                    '<td>' + esc(co.nombre_cliente) + '</td>' +
+                    '<td><span class="badge-plan">' + esc((co.nombre_plan || '').toUpperCase()) + '</span></td>' +
+                    '<td>' + esc(periodo) + '</td>' +
+                    '<td>' + esc(co.metodo_pago) + '</td>' +
                     '<td><strong>RD$ ' + monto + '</strong></td>' +
-                    '<td>' + co.usuario + '</td>' +
+                    '<td>' + esc(co.usuario) + '</td>' +
                 '</tr>';
             }).join('');
         }
 
         // Info
         document.getElementById('infoDetalle').textContent =
-            'Página ' + pagina + ' de ' + totalPags + ' (' + total + ' cuentas en total)';
+            'Página ' + pagina + ' de ' + totalPags + ' (' + total + ' cobros en total)';
 
         // Botones de paginación
         var ul = document.getElementById('paginacionDetalle');

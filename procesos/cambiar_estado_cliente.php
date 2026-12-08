@@ -26,9 +26,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Eliminación LÓGICA: solo cambiamos el estado, nunca se borra el registro
-    $sql = "UPDATE clientes SET estado = ? WHERE id = ?";
+    // El estado vive en clientes y también en persona: se cambian los dos a la vez
+    $sql = "UPDATE clientes c
+            JOIN persona p ON p.id_persona = c.id_persona
+            SET c.estado = ?, p.estado = ?
+            WHERE c.id_cliente = ?";
     $stmt = mysqli_prepare($conexion, $sql);
-    mysqli_stmt_bind_param($stmt, "si", $nuevo_estado, $id);
+    mysqli_stmt_bind_param($stmt, "ssi", $nuevo_estado, $nuevo_estado, $id);
 
     if (mysqli_stmt_execute($stmt)) {
 
